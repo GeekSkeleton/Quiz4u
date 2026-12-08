@@ -2,7 +2,7 @@
 // Uses the Workers AI binding named "AI" and the model @cf/meta/llama-3.1-8b-instruct.
 // Endpoint: POST /api/generate
 
-const MODEL = '@cf/meta/llama-3.1-8b-instruct';
+const MODEL = '@cf/google/gemma-4-26b-a4b-it';
 
 const CATEGORIES_FALLBACK = ['General Knowledge'];
 
