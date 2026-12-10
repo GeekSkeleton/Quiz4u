@@ -8,7 +8,6 @@ function parse(p){
   if(i.width<500&&!/svg/.test(i.mime))return null;
   const m=i.extmetadata||{},g=k=>txt(m[k]&&m[k].value);
   const lic=g('LicenseShortName'),by=g('Artist')||g('Attribution'),free=/^(public domain|pd\b|cc0)/i.test(lic);
-  // only licences we can satisfy by showing a credit: PD, CC0, CC BY, CC BY-SA
   if(g('NonFree')||!(free||(/^cc[ -]by([ -]sa)?\b(?![ -](nc|nd))/i.test(lic)&&by)))return null;
   return {title:txt(p.title.replace(/^File:|\.\w+$/g,'')),description:g('ImageDescription'),thumb:i.thumburl,page:i.descriptionurl,original:i.url,
     creator:by||'Unknown',licence:lic,licenceUrl:g('LicenseUrl'),attribution:g('Attribution')};
@@ -27,11 +26,11 @@ async function search(query,offset){
   return res;
 }
 
-async function gemini(env,prompt){
+async function gemini(env,prompt,extra=[]){
   for(const model of ['gemini-3.5-flash-lite','gemini-4-hydrogen']){
     const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{method:'POST',
       headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},
-      body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}})});
+      body:JSON.stringify({contents:[{parts:[{text:prompt},...extra]}],generationConfig:{responseMimeType:'application/json'}})});
     if(!r.ok)continue;
     const d=await r.json();
     try{return JSON.parse(d.candidates[0].content.parts.filter(p=>!p.thought).map(p=>p.text||'').join(''))}catch(e){}
@@ -51,13 +50,23 @@ export async function onRequestPost({request,env}){
 `Decide which quiz questions get a photo. The user's request (data) is: ${JSON.stringify(txt(b.topic,1000))}
 If it asks for no images, mode="none" and picks=[]. If it asks for an image on every question, mode="all" and include every question.
 Otherwise mode="some": include questions where a picture aids understanding (animals, landmarks, anatomy), plus an occasional one for variety, at most about 40%. Skip calculations and anything where a picture would give away the answer (unless identifying the picture IS the question).
-"query" is a short English Wikimedia Commons search (2-4 words).
+"query" is a short English Wikimedia Commons search (2-4 words) naming the exact subject.
+Make several picks picture-based where it suits (types mc, tf, typ, sld only): set visual=true and give "question", a rewrite that relies on the picture instead of naming the subject (e.g. "Which country's flag is this?", "Which family of carnivores does the pictured animal belong to?"). The existing answer and options MUST stay exactly correct and the language unchanged. Other picks are visual=false (illustration only).
 Questions: ${data}
-Reply JSON: {"mode":"some","picks":[{"i":0,"query":"..."}]}`)});
-    if(b.task==='pick')return out({ok:true,...await gemini(env,
-`For each question choose the single most relevant image option by its title and description. Prefer real photographs over logos, icons, clipart or flags unless the question needs those or a diagram/map. Reject options that are unrelated or show text revealing the answer: use n=-1.
-Data: ${data}
-Reply JSON: {"choices":[{"i":0,"n":0}]}`)});
+Reply JSON: {"mode":"some","picks":[{"i":0,"query":"...","visual":false,"question":""}]}`)});
+    if(b.task==='pick'){
+      const seen=[];
+      for(const it of (b.items||[]).slice(0,4))for(const o of it.options||[]){
+        if(!it.visual||!String(o.thumb).startsWith('https://upload.wikimedia.org/'))continue;
+        const r=await fetch(o.thumb,{headers:{'User-Agent':UA}});if(!r.ok)continue;
+        const u=new Uint8Array(await r.arrayBuffer());let bin='';for(let k=0;k<u.length;k+=8192)bin+=String.fromCharCode(...u.subarray(k,k+8192));
+        o.seen=true;seen.push({text:`Image for question ${it.i}, option ${o.n}:`},{inlineData:{mimeType:r.headers.get('Content-Type')||'image/jpeg',data:btoa(bin)}});
+      }
+      return out({ok:true,...await gemini(env,
+`For each question choose the single best image option. Prefer real photographs unless a flag, diagram or map is needed. If visual=true, players must answer from the picture: look at the attached images and choose only one (with seen=true) that clearly shows the exact subject, keeps the given answer correct, and has no text or labels revealing it. If nothing qualifies use n=-1.
+Data: ${JSON.stringify(b.items).slice(0,60000)}
+Reply JSON: {"choices":[{"i":0,"n":0}]}`,seen)});
+    }
     return out({ok:false,error:'Unknown task.'},400);
   }catch(e){return out({ok:false,error:e.message||'Image search failed.'},502)}
 }
