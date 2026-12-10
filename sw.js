@@ -1,6 +1,6 @@
 // Quiz4U service worker: makes the app installable and opens offline to the last version.
 // Never caches /api/ (AI, images) or other sites (Firebase, Wikimedia), so live features are untouched.
-const V='quiz4u-v1',CORE=['/','/wiki-images.js','/manifest.json','/icons/icon-192.png','/icons/icon-512.png'];
+const V='quiz4u-v3',CORE=['/','/wiki-images.js','/manifest.json','/icon-192.png','/icon-512.png','/apple-touch-icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE)).catch(()=>{}));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!=V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{
