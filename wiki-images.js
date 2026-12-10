@@ -53,7 +53,7 @@ window.wikiImages=async function(quiz,topic,o={}){
   const items=quiz.qs.map((q,i)=>ok(q)?{i,type:q.ty,question:String(q.q||aiTxt(q)).slice(0,300),answer:String(q.ans||(q.ty=='tf'||q.ty=='mc'?q.a[q.c]:'')||'').slice(0,80),options:q.ty=='mc'?q.a:undefined}:null).filter(Boolean);
   if(!items.length)return;
   try{prog(0,1,'Choosing which questions get pictures…');
-    const plan=await api({task:'plan',topic,items});if(plan.mode=='none'||stop())return;
+    let plan;try{plan=await api({task:'plan',topic,items})}catch(e){if(stop())return;await new Promise(r=>setTimeout(r,2000));plan=await api({task:'plan',topic,items})}if(plan.mode=='none'||stop())return;
     const picks=(plan.picks||[]).slice(0,30),found=[],steps=picks.length*2||1;let n=0;
     for(const p of picks){if(stop())return;const it=items.find(x=>x.i===p.i);n++;prog(n,steps,'Finding pictures… '+n+' of '+picks.length);if(!it)continue;
       const visual=!!(p.visual&&p.question&&['mc','tf','typ','sld'].includes(it.type));
@@ -62,7 +62,8 @@ window.wikiImages=async function(quiz,topic,o={}){
       try{const d=await api({task:'pick',items:part.map(f=>({i:f.i,visual:f.visual,question:f.rewrite||f.question,answer:f.answer,options:f.res.map((r,n)=>({n,title:r.title,description:r.description.slice(0,120),thumb:f.visual?small(r.thumb):undefined}))}))});
         await Promise.all((d.choices||[]).map(async c=>{const f=part.find(x=>x.i===c.i),r=f&&f.res[c.n],q=f&&quiz.qs[f.i];if(!r||!ok(q))return;
           const loaded=await new Promise(done=>{const im=new Image();im.onload=()=>done(true);im.onerror=()=>done(false);setTimeout(()=>done(false),10000);im.src=r.thumb});
-          if(!loaded||stop())return;attach(q,r,f.visual);if(f.visual)q.q=f.rewrite}))}catch(e){}}
+          if(!loaded||stop())return;attach(q,r,f.visual);if(f.visual)q.q=f.rewrite}))}
+      catch(e){for(const f of part){const q=quiz.qs[f.i];if(f.visual||!ok(q)||stop())continue;attach(q,f.res[0])}}}
   }catch(e){setTimeout(()=>aiToast('Quiz is ready, but images could not be added: '+e.message),9500)}
 };
 })();
