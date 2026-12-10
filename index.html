@@ -1,5 +1,10 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Quiz4U</title>
-<meta id="vp" name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>try{if(localStorage.getItem("q4u_cv")=="1")document.getElementById("vp").setAttribute("content","width=1280")}catch(e){}</script><link rel="icon" href="data:,">
+<meta id="vp" name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>try{if(localStorage.getItem("q4u_cv")=="1")document.getElementById("vp").setAttribute("content","width=1280")}catch(e){}</script><link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png"><link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<meta name="theme-color" content="#d5cdee" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#14102b" media="(prefers-color-scheme: dark)">
+<meta name="application-name" content="Quiz4U"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Quiz4U"><meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
 :root{--bg:#d5cdee;--c:#e9e4f9;--t:#1d1738;--m:#544e7c;--p:#6c3cf0;--b:#b9aee0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14102b;--c:#201a42;--t:#f2eeff;--m:#a9a2d6;--b:#352d63;color-scheme:dark}}
@@ -1917,4 +1922,5 @@ window.dqEnsure=()=>{const q=dailyQ(dqIdx());QZ.some(x=>x.id==q.id)||QZ.push(q);
 window.dailyCard=()=>{const q=dqEnsure();return `<div class="card dq"><div class="lxh">${ic('ldaily|#f59e0b')}<b>Daily Quiz</b><span class="m" style="margin-left:auto">${new Date().toLocaleDateString(undefined,{day:'numeric',month:'short'})}</span></div><div class="m">Medium · ${q.qs.length} questions · general knowledge</div><div class="row" style="margin-top:10px"><button onclick="playPick('${q.id}')">Play</button><button class="g" onclick="hostPick('${q.id}')">Host</button><button class="g" onclick="hwNew('${q.id}')">${ic('lhw|#7b4dff')}Homework</button></div></div>`};
 })();
 </script><script src="/wiki-images.js"></script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))</script>
 </body></html>
