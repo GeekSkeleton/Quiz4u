@@ -1,5 +1,5 @@
 (()=>{
-const api=async b=>{const r=await fetch('/api/images',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||'Image search is unavailable.');return d};
+const api=async(b,ms=20000)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);let r;try{r=await fetch('/api/images',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:c.signal})}catch(e){throw new Error(e.name=='AbortError'?'Image step timed out.':'No connection.')}finally{clearTimeout(t)}const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||('Image service error '+r.status));return d};
 const small=u=>u.replace('/960px-','/330px-');
 function attach(q,r,hide){const c={hide:hide?1:0,by:r.attribution||r.creator,lic:r.licence,lu:r.licenceUrl,page:r.page,title:r.title};
   q.img=r.thumb+'#wc='+encodeURIComponent(JSON.stringify(c));q.imc={...c,src:q.img,original:r.original};q._had=1}
@@ -46,24 +46,47 @@ function decorate(){
 }
 new MutationObserver(decorate).observe(document.body,{childList:true,subtree:true});
 
-// Called by aiGenerate BEFORE the quiz opens. Picks images, and rewrites some questions to depend on them.
+// run f over list with n at a time (parallel, but not hammering Wikimedia)
+const pool=async(list,n,f)=>{let k=0;await Promise.all(Array.from({length:Math.min(n,list.length)},async()=>{while(k<list.length){const j=k++;await f(list[j],j)}}))};
+const loads=src=>new Promise(done=>{const im=new Image(),t=setTimeout(()=>done(false),8000);im.onload=()=>{clearTimeout(t);done(true)};im.onerror=()=>{clearTimeout(t);done(false)};im.src=src});
+// shrink a Wikimedia thumbnail to a small JPEG in the browser (Wikimedia allows this via CORS), so the server does no heavy work
+const toB64=src=>new Promise(done=>{const im=new Image(),t=setTimeout(()=>done(null),8000);im.crossOrigin='anonymous';
+  im.onload=()=>{clearTimeout(t);try{const k=Math.min(1,256/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);done(c.toDataURL('image/jpeg',.7).split(',')[1])}catch(e){done(null)}};
+  im.onerror=()=>{clearTimeout(t);done(null)};im.src=src});
+
+// Called by aiGenerate BEFORE the quiz opens: 1 plan call, parallel searches, 1 pick call. Usually 10–25 s.
 window.wikiImages=async function(quiz,topic,o={}){
-  const stop=o.stop||(()=>AIG.cancel),prog=o.prog||(()=>{});
-  const ok=q=>!q.img&&!q.imgLock&&!NX[q.ty]&&q.ty!='pin';
+  const t0=Date.now(),cancelled=()=>o.stop?o.stop():AIG.cancel,late=()=>cancelled()||Date.now()-t0>75000,prog=o.prog||(()=>{});
+  const ok=q=>q&&!q.img&&!q.imgLock&&!NX[q.ty]&&q.ty!='pin';
   const items=quiz.qs.map((q,i)=>ok(q)?{i,type:q.ty,question:String(q.q||aiTxt(q)).slice(0,300),answer:String(q.ans||(q.ty=='tf'||q.ty=='mc'?q.a[q.c]:'')||'').slice(0,80),options:q.ty=='mc'?q.a:undefined}:null).filter(Boolean);
   if(!items.length)return;
-  try{prog(0,1,'Choosing which questions get pictures…');
-    let plan;try{plan=await api({task:'plan',topic,items})}catch(e){if(stop())return;await new Promise(r=>setTimeout(r,2000));plan=await api({task:'plan',topic,items})}if(plan.mode=='none'||stop())return;
-    const picks=(plan.picks||[]).slice(0,30),found=[],steps=picks.length*2||1;let n=0;
-    for(const p of picks){if(stop())return;const it=items.find(x=>x.i===p.i);n++;prog(n,steps,'Finding pictures… '+n+' of '+picks.length);if(!it)continue;
-      const visual=!!(p.visual&&p.question&&['mc','tf','typ','sld'].includes(it.type));
-      try{const d=await api({task:'search',query:p.query});if(d.results.length)found.push({...it,visual,rewrite:visual?String(p.question).slice(0,300):'',res:d.results.slice(0,visual?3:6)})}catch(e){}}
-    for(let k=0;k<found.length;k+=4){if(stop())return;const part=found.slice(k,k+4);prog(picks.length+k*picks.length/found.length,steps,'Checking pictures…');
-      try{const d=await api({task:'pick',items:part.map(f=>({i:f.i,visual:f.visual,question:f.rewrite||f.question,answer:f.answer,options:f.res.map((r,n)=>({n,title:r.title,description:r.description.slice(0,120),thumb:f.visual?small(r.thumb):undefined}))}))});
-        await Promise.all((d.choices||[]).map(async c=>{const f=part.find(x=>x.i===c.i),r=f&&f.res[c.n],q=f&&quiz.qs[f.i];if(!r||!ok(q))return;
-          const loaded=await new Promise(done=>{const im=new Image();im.onload=()=>done(true);im.onerror=()=>done(false);setTimeout(()=>done(false),10000);im.src=r.thumb});
-          if(!loaded||stop())return;attach(q,r,f.visual);if(f.visual)q.q=f.rewrite}))}
-      catch(e){for(const f of part){const q=quiz.qs[f.i];if(f.visual||!ok(q)||stop())continue;attach(q,f.res[0])}}}
-  }catch(e){setTimeout(()=>aiToast('Quiz is ready, but images could not be added: '+e.message),9500)}
+  let why='',added=0,wanted=false;
+  try{
+    prog(1,4,'Choosing which questions get pictures…');
+    const plan=await api({task:'plan',topic,items},45000);
+    if(plan.mode=='none'||late())return;
+    const picks=(plan.picks||[]).map(p=>({...p,i:+p.i})).filter(p=>p.query&&items.some(x=>x.i===p.i)).slice(0,30);
+    if(!picks.length)return;wanted=true;
+    prog(2,4,'Finding pictures…');
+    const found=[];
+    await pool(picks,6,async p=>{if(late())return;const it=items.find(x=>x.i===p.i),visual=!!(p.visual&&p.question&&['mc','tf','typ','sld'].includes(it.type));
+      try{const d=await api({task:'search',query:String(p.query)},15000);if(d.results.length)found.push({...it,visual,rewrite:visual?String(p.question).slice(0,300):'',res:d.results.slice(0,visual?3:5)})}catch(e){why=e.message}});
+    if(!found.length){why=why||'Wikimedia had no matching pictures.';throw 0}
+    if(late())return;
+    prog(3,4,'Checking pictures…');
+    found.filter(f=>f.visual).slice(8).forEach(f=>f.visual=false);   // at most 8 picture-based questions
+    await pool(found.filter(f=>f.visual).flatMap(f=>f.res),8,async r=>{r.b64=await toB64(small(r.thumb))});
+    let choices=null;
+    try{choices=(await api({task:'pick',items:found.map(f=>({i:f.i,visual:f.visual,question:f.rewrite||f.question,answer:f.answer,
+      options:f.res.map((r,n)=>({n,title:r.title,description:(r.description||'').slice(0,120),img:f.visual&&r.b64||undefined}))}))},45000)).choices}catch(e){why=e.message}
+    if(cancelled())return;
+    prog(4,4,'Adding pictures…');
+    const pickOf=f=>{const c=Array.isArray(choices)&&choices.find(c=>+c.i===f.i);if(c)return +c.n>=0?f.res[+c.n]:null;return f.visual?null:f.res[0]};
+    await Promise.all(found.map(async f=>{const r=pickOf(f),q=quiz.qs[f.i];if(!r||!ok(q))return;
+      if(!r.b64&&!await loads(r.thumb))return;if(cancelled())return;attach(q,r,f.visual);if(f.visual)q.q=f.rewrite;added++}));
+    if(!added)why=why||'None of the found pictures fit.';
+  }catch(e){if(e)why=e.message||why}
+  if(wanted&&!added&&!cancelled())setTimeout(()=>aiToast('Quiz is ready, but no pictures were added: '+why),9500);
 };
 })();
