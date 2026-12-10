@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Quiz4U</title>
 <meta id="vp" name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>try{if(localStorage.getItem("q4u_cv")=="1")document.getElementById("vp").setAttribute("content","width=1280")}catch(e){}</script><link rel="icon" href="data:,">
-<style> 
+<style>
 :root{--bg:#d5cdee;--c:#e9e4f9;--t:#1d1738;--m:#544e7c;--p:#6c3cf0;--b:#b9aee0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14102b;--c:#201a42;--t:#f2eeff;--m:#a9a2d6;--b:#352d63;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#14102b;--c:#201a42;--t:#f2eeff;--m:#a9a2d6;--b:#352d63;color-scheme:dark}
@@ -127,6 +127,7 @@ main{padding-top:18px}
 .ai-type strong{grid-column:2;grid-row:1;min-width:0;font-size:14px;line-height:1.25;white-space:normal;overflow-wrap:anywhere;word-break:normal}
 .ai-type small{width:100%;min-width:0;font-size:11px;color:var(--m);font-weight:500;line-height:1.35;overflow-wrap:anywhere}
 .ai-type .ai-type-check{grid-column:2;grid-row:2;justify-self:start;max-width:100%;font-size:10px;line-height:1.2;color:var(--p);font-weight:800;white-space:normal;overflow-wrap:anywhere}.ai-warning{display:none;margin-top:10px;padding:10px 12px;border-radius:12px;background:#f59e0b1c;border:1px solid #d89e0080;color:var(--t);font-size:13px}.ai-warning.show{display:block}.ai-actions{display:flex;gap:9px;align-items:center}.ai-actions button{flex:1;min-height:48px}.ai-select{margin:0}.ai-nongraded{display:flex;align-items:center;gap:9px;margin-top:12px;font-size:14px}.ai-nongraded input{width:auto;margin:0;accent-color:var(--p)}
+.ai-models{display:grid;grid-template-columns:1fr;gap:9px}.ai-model{width:100%;min-height:0;gap:6px}.ai-mt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;width:100%}.ai-mt strong{font-size:15px}.ai-chips{display:flex;flex-wrap:wrap;gap:5px}.ai-chips i{font-style:normal;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:color-mix(in srgb,var(--p) 13%,var(--c));color:var(--p)}.ai-model .ai-mnote{color:#b45309;font-weight:700}.ai-model:disabled{opacity:.55}
 @media(max-width:420px){.ai-card{padding:13px}.ai-types{gap:7px}.ai-type{padding:10px;min-height:64px}}
 
 .srch{width:100%;box-sizing:border-box;border-radius:999px;padding:14px 20px;font-size:16px;margin-bottom:6px}.hs{margin:20px 0 10px}.hr{display:flex;gap:12px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x mandatory}.hc{flex:0 0 200px;background:var(--c);border:1px solid var(--b);border-radius:20px;overflow:hidden;cursor:pointer;scroll-snap-align:start}.hc.hb{flex-basis:min(300px,80vw)}.hcb{height:90px;display:flex;align-items:center;justify-content:center;color:#fff}.hb .hcb{height:160px}.hcb .ic{width:48px;height:48px}.hct{padding:10px 12px;display:flex;flex-direction:column;gap:2px}.hr>.card{flex:1}.qa{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.qa .card{text-align:center;cursor:pointer;padding:14px 6px}@media(max-width:480px){.qa{grid-template-columns:repeat(2,1fr)}}
@@ -705,13 +706,28 @@ function gradeIc(name){
  const item=entries.find(x=>x[0]===name)||entries[0];
  return ic(item[1]+'|'+item[2]);
 }
-const AIQ={topic:'',amount:10,difficulty:2,nonGraded:false,grade:'',types:['mc','tf']};
+const AIQ={topic:'',amount:10,difficulty:2,nonGraded:false,grade:'',types:['mc','tf'],model:'auto'};
 function aiToggleType(t){if(AI_NO[t]||AIG.busy)return;const i=AIQ.types.indexOf(t);if(i>=0)AIQ.types.splice(i,1);else AIQ.types.push(t);aiPageRefresh()}
 function aiClearTypes(){AIQ.types=[];aiPageRefresh()}
 function aiSetDifficulty(v){AIQ.difficulty=+v;AIQ.nonGraded=false;const n=document.getElementById('aiDifficultyLabel');if(n)n.innerHTML=ic(DF[AIQ.difficulty][1]+'|'+DF[AIQ.difficulty][2])+' '+(DF[AIQ.difficulty]?.[0]||'Moderate');const c=document.querySelector('.ai-nongraded input');if(c)c.checked=false}
 function aiSetNonGraded(v){AIQ.nonGraded=!!v;const r=document.querySelectorAll('.ai-range')[1];if(r)r.disabled=AIQ.nonGraded;const n=document.getElementById('aiDifficultyLabel');if(n)n.innerHTML=AIQ.nonGraded?ic('bubble|#64748b')+' Non-graded':ic(DF[AIQ.difficulty][1]+'|'+DF[AIQ.difficulty][2])+' '+(DF[AIQ.difficulty]?.[0]||'Moderate')}
 function aiGradePick(){const o=document.createElement('div');o.id='cp';o.style.cssText='position:fixed;inset:0;background:#0008;z-index:60;display:flex;align-items:flex-end;justify-content:center';o.onclick=e=>{if(e.target===o)o.remove()};o.innerHTML=`<div style="background:var(--c);width:min(620px,100%);max-height:82vh;overflow:auto;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px))"><div class="row"><b style="flex:1;font-size:18px">Choose a grade</b><button class="g" onclick="$('#cp').remove()">✕</button></div><div class="pg">${GR.map(g=>`<div class="ct${AIQ.grade===g[0]?' sel':''}" onclick="AIQ.grade='${g[0]}';$('#cp').remove();aiPageRefresh()">${gradeIc(g[0])}<span>${esc(g[0])}</span></div>`).join('')}<div class="ct${AIQ.grade==='__none__'?' sel':''}" onclick="AIQ.grade='__none__';$('#cp').remove();aiPageRefresh()">${ic('bubble|#64748b')}<span>Non-graded</span></div></div><button class="g" style="width:100%;margin-top:12px" onclick="AIQ.grade='';$('#cp').remove();aiPageRefresh()">Clear selection</button></div>`;document.body.appendChild(o)}
+const AIM={state:'idle',list:null,auto:null,err:''};
+function aiModelHTML(){
+ const sel=AIQ.model||'auto',L=AIM.list||[],au=AIM.auto||{name:'Automatic',tagline:'Picks the best available model for your topic, difficulty and question types.',strengths:['Smart choice','Switches if a model is busy']};
+ const tile=(id,name,tag,str,meta,on,note)=>`<button type="button" class="ai-type ai-model ${sel==id?'selected':''}" ${on?'':'disabled'} onclick="aiPickModel('${id}')"><span class="ai-mt"><strong>${esc(name)}</strong>${sel==id?'<span class="ai-type-check" style="grid-column:auto;grid-row:auto">✓ SELECTED</span>':''}</span><small>${esc(tag)}</small><span class="ai-chips">${(str||[]).map(s=>`<i>${esc(s)}</i>`).join('')}</span>${meta?`<small>${esc(meta)}</small>`:''}${note?`<small class="ai-mnote">${esc(note)}</small>`:''}</button>`;
+ const st=AIM.state=='loading'||AIM.state=='idle'?'<div class="ai-muted" style="margin-top:10px">Checking which models your API key can use…</div>':AIM.state=='err'?`<div class="ai-warning show">Couldn’t check the models (${esc(AIM.err)}). Automatic will still work.</div>`:'';
+ return `<div class="ai-line" style="margin-bottom:12px"><h3 style="margin:0">AI model</h3><button class="g" style="padding:7px 11px;font-size:13px" onclick="aiModelsLoad(true)" ${AIG.busy||AIM.state=='loading'?'disabled':''}>↻ Re-check</button></div><div class="ai-models">${tile('auto',au.name+' (recommended)',au.tagline,au.strengths,'',true,'')}${L.map(m=>tile(m.id,m.name,m.tagline,m.strengths,m.speed+' · '+(m.tier=='free'?'Free tier':'Paid plan'),m.available,m.note)).join('')}</div>${st}`}
+function aiModelRefresh(){const el=document.getElementById('aiModelCard');if(el)el.innerHTML=ico(aiModelHTML())}
+function aiPickModel(id){if(AIG.busy)return;AIQ.model=id;aiModelRefresh()}
+function aiModelsLoad(force){if(AIM.state=='loading')return;AIM.state='loading';aiModelRefresh();
+ fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:'models',refresh:!!force})})
+ .then(r=>r.json().catch(()=>null).then(d=>({r,d})))
+ .then(({r,d})=>{if(!r.ok||!d||!d.ok||!Array.isArray(d.models))throw new Error(d&&d.error||'server error '+r.status);AIM.list=d.models;AIM.auto=d.auto||null;AIM.state='ok';AIM.err='';if(AIQ.model!='auto'&&!d.models.some(m=>m.id==AIQ.model&&m.available)){AIQ.model='auto'}})
+ .catch(e=>{AIM.state='err';AIM.err=String(e&&e.message||e).slice(0,160);if(AIQ.model!='auto')AIQ.model='auto'})
+ .then(aiModelRefresh)}
 function aiPage(){
+ if(AIM.state=='idle')setTimeout(()=>aiModelsLoad(),0);
  const diff=DF.slice(0,5),types=Object.keys(TY).filter(t=>!AI_NO[t]);
  const diffName=diff[AIQ.difficulty]?.[0]||'Moderate';
  return `<main class="ai-wrap"><div class="ai-head"><div><h1>✨ AI Quiz Generator</h1><div class="ai-muted">Create a quiz from any topic</div></div><span class="chip">AI</span></div>
@@ -720,12 +736,13 @@ function aiPage(){
  <section class="ai-card"><div class="ai-line"><h3 style="margin:0">Difficulty</h3><strong id="aiDifficultyLabel" style="display:flex;align-items:center;gap:6px">${AIQ.nonGraded?ic('bubble|#64748b')+' Non-graded':ic(DF[AIQ.difficulty][1]+'|'+DF[AIQ.difficulty][2])+' '+diffName}</strong></div><input class="ai-range" type="range" min="0" max="4" step="1" value="${AIQ.difficulty}" ${AIQ.nonGraded?'disabled':''} oninput="aiSetDifficulty(this.value)"><div class="ai-range-labels"><span>Super Easy</span><span>Moderate</span><span>Super Hard</span></div><label class="ai-nongraded"><input type="checkbox" ${AIQ.nonGraded?'checked':''} onchange="aiSetNonGraded(this.checked)"> Non-graded quiz</label></section>
  <section class="ai-card"><div class="ai-line"><h3 style="margin:0">Grade</h3><span class="ai-muted">Optional</span></div><button type="button" class="g" style="width:100%;display:flex;align-items:center;gap:10px;text-align:left;margin-top:12px;padding:12px;border:1px solid var(--b);border-radius:13px" onclick="aiGradePick()">${AIQ.grade==='__none__'?ic('bubble|#64748b')+'Non-graded':AIQ.grade?gradeIc(AIQ.grade)+esc(AIQ.grade):ic('cap|#1368ce')+'Choose a school year'}<span style="margin-left:auto">▾</span></button></section>
  <section class="ai-card"><div class="ai-line" style="margin-bottom:12px"><h3 style="margin:0">Question types</h3><button class="g" style="padding:7px 11px;font-size:13px" onclick="aiClearTypes()">Clear All</button></div><div class="ai-types">${types.map(t=>{const chosen=AIQ.types.includes(t),name=TY[t]||NX[t]?.n||t,desc=TH[t]||NX[t]?.h||'';return `<button type="button" class="ai-type ${chosen?'selected':''}" onclick="aiToggleType('${t}')"><span class="ai-type-main">${tyI(t)}<strong>${esc(name)}</strong>${chosen?'<span class="ai-type-check">✓ SELECTED</span>':''}</span><small>${esc(desc)}</small></button>`}).join('')}${Object.keys(AI_NO).map(t=>`<button type="button" class="ai-type" disabled><span class="ai-type-main">${tyI(t)}<strong>${esc(TY[t])}</strong></span><small>${esc(AI_NO[t])}</small></button>`).join('')}</div><div id="aiMcWarning" class="ai-warning ${AIQ.types.includes('mc')?'':'show'}">Multiple Choice is not selected. Some quizzes may be less flexible without it. You can still generate your quiz.</div></section>
+ <section class="ai-card" id="aiModelCard">${aiModelHTML()}</section>
  <div class="ai-actions"><button style="width:100%" onclick="aiGenerate()">✨ Generate Quiz</button></div><p class="ai-muted" style="text-align:center">AI can make mistakes — you can review and edit every question before saving.</p></main>`;
 }
 function aiPageRefresh(){if(V.p=='ai'){$('#app').innerHTML=ico(aiPage());mount()}}
 /* ===== AI Quiz Generator (connected to POST /api/generate) ===== */
 const AI_NO={sd:'Unavailable for AI generation',pin:'Needs a photo you choose — add it manually in the editor',ir:'Needs an image you choose — add it manually in the editor'},
-AIG={busy:false,cancel:false,run:0,ctl:null},
+AIG={busy:false,cancel:false,run:0,ctl:null,used:{}},
 AI_LOCAL=['ttt','mem'],
 AI_CHUNK={mc:5,tf:6,typ:5,sld:4,ord:3,pc:3,pcr:3,cs:5,pair:3,let:6,sen:4,grp:3,cw:1,hang:5,wd:5,ws:1,tl:2,wb:5,sg:5,ag:6,poll:4,fc:1,sl:1},
 AI_TIME={mc:20,tf:15,typ:30,sld:25,ord:30,pc:30,pcr:40,cs:25,pair:40,let:30,sen:40,grp:40};
@@ -784,15 +801,15 @@ function aiLocal(ty){const d=AIQ.nonGraded?2:AIQ.difficulty;
  if(ty=='mem')return aiBuild('mem',{q:'Memorize the pattern, then recreate it',n:[3,4,4,5,6][d]||4,sec:[8,6,5,4,3][d]||5});
  return aiBuild('ttt',{q:'Tic-Tac-Toe'})}
 function aiTxt(q){return String(q.q||q.ans||q.w||(q.L||[]).slice(0,3).join(', ')||'').slice(0,120)}
-async function aiCall(body){let last;
+async function aiCall(body){let last;body={...body,model:AIQ.model||'auto'};
  for(let a=0;a<2;a++){if(AIG.cancel)throw new Error('cancelled');
   const ctl=new AbortController(),tm=setTimeout(()=>{ctl.timedOut=1;ctl.abort()},75000),ab=()=>ctl.abort();AIG.ctl&&AIG.ctl.signal.addEventListener('abort',ab);
   try{const res=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ctl.signal});
    let d=null;try{d=await res.json()}catch(e){}
    if(res.status==404||res.status==405){const e=new Error('The AI endpoint (/api/generate) was not found or does not accept POST. Make sure functions/api/generate.js is deployed.');e.fatal=1;throw e}
-   if(!res.ok||!d||d.ok===false){const e=new Error(d&&d.error?d.error:'The AI service returned an error ('+res.status+').');if(res.status>=400&&res.status<500&&res.status!=429)e.fatal=1;throw e}
+   if(d&&d.code=='model_unavailable')setTimeout(()=>aiModelsLoad(true),0);if(!res.ok||!d||d.ok===false){const e=new Error(d&&d.error?d.error:'The AI service returned an error ('+res.status+').');if(res.status>=400&&res.status<500&&res.status!=429)e.fatal=1;throw e}
    if(body.task=='meta'?!d.meta:!Array.isArray(d.items)){const e=new Error('Unexpected response from /api/generate. Replace functions/api/generate.js with the provided version.');e.fatal=1;throw e}
-   return d}
+   if(d.model&&d.model.name)AIG.used[d.model.name]=1;return d}
   catch(e){if(AIG.cancel)throw new Error('cancelled');if(e.fatal)throw e;last=ctl.timedOut?new Error('The AI took too long to respond.'):(e.name=='TypeError'?new Error('Network error — check your connection and try again.'):e);if(a<1)await aiSleep(900)}
   finally{clearTimeout(tm);AIG.ctl&&AIG.ctl.signal.removeEventListener('abort',ab)}}
  throw last||new Error('Request failed')}
@@ -816,7 +833,7 @@ async function aiGenerate(){
  const base=Math.floor(amount/types.length),extra=aiShuf(types.map((_,i)=>i)).slice(0,amount-base*types.length),
   plan=types.map((ty,i)=>({ty,need:base+(extra.includes(i)?1:0),got:[],tries:0,err:null}));
  const diffName=AIQ.nonGraded?'Non-graded':(DF[AIQ.difficulty]?DF[AIQ.difficulty][0]:'Moderate'),grade=GR.some(g=>g[0]==AIQ.grade)?AIQ.grade:'';
- AIG.busy=true;AIG.cancel=false;const run=++AIG.run;AIG.ctl=new AbortController();aiOverlay(true);
+ AIG.busy=true;AIG.cancel=false;AIG.used={};const run=++AIG.run;AIG.ctl=new AbortController();aiOverlay(true);
  let done=0;const total=amount,bump=()=>aiProg(done,total);
  try{
   plan.filter(g=>AI_LOCAL.includes(g.ty)).forEach(g=>{for(let i=0;i<g.need;i++){g.got.push(aiLocal(g.ty));done++}});bump();
@@ -843,6 +860,7 @@ async function aiGenerate(){
   AIG.busy=false;aiOverlay(false);go('edit');
   const notes=[];if(qs.length<amount)notes.push('Created '+qs.length+' of '+amount+' questions — the AI could not produce the rest. You can add more in the editor or generate again.');
   if(dropped)notes.push('Not every selected type fit in '+amount+' questions, so some were skipped.');
+  {const u=Object.keys(AIG.used||{});if(u.length)notes.push('Written by '+u.join(' + ')+'.')}
   if(qs.some(q=>q.ty=='ttt')&&qs.filter(q=>!NX[q.ty]||NX[q.ty].g=='r').length<12)notes.push('Tic-Tac-Toe needs at least 12 regular questions to be playable.');
   aiToast(['Quiz ready — review it before saving. It’s set to Public so it shows in Discover; untick “Public” to keep it private.',...notes].join(' '))
  }catch(e){
