@@ -16,7 +16,7 @@ function parse(p){
 async function search(query,offset){
   const u=new URL('https://commons.wikimedia.org/w/api.php');
   u.search=new URLSearchParams({action:'query',format:'json',generator:'search',gsrsearch:query+' filetype:bitmap|drawing',gsrnamespace:6,gsrlimit:20,gsroffset:offset,
-    prop:'imageinfo',iiprop:'url|size|mime|extmetadata',iiurlwidth:960,maxlag:5});
+    prop:'imageinfo',iiprop:'url|size|mime|extmetadata',iiurlwidth:960});
   const cache=globalThis.caches&&caches.default,key=new Request(u);
   const hit=cache&&await cache.match(key); if(hit)return hit.json();
   const r=await fetch(u,{headers:{'User-Agent':UA,'Api-User-Agent':UA}});
@@ -26,49 +26,47 @@ async function search(query,offset){
   return res;
 }
 
-// ---- Gemini: auto-discovers working models, retries, never depends on one model name ----
+// ---- Gemini: finds models your key can use, fastest first; each call has a hard time limit ----
 let MODELS=null,MODELS_AT=0;const DEAD={};
+function score(n){const v=parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/)||[])[1]||0);
+  return v*100+(/lite/.test(n)?40:/flash/.test(n)?30:0)-(/pro/.test(n)?80:0)-(/preview|exp/.test(n)?10:0)}
 async function models(env){
   if(MODELS&&Date.now()-MODELS_AT<3600e3)return MODELS;
-  const pref=[...String(env.GEMINI_IMAGE_MODELS||'').split(','),'gemini-3.5-flash-lite','gemini-4-hydrogen'].map(x=>x.trim()).filter(Boolean);
+  const pref=String(env.GEMINI_IMAGE_MODELS||'').split(',').map(x=>x.trim()).filter(Boolean);
   let found=[];
   try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',{headers:{'x-goog-api-key':env.GEMINI_API_KEY}});
-    const d=await r.json();
-    found=(d.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent'))
-      .map(m=>m.name.replace(/^models\//,''))
-      .filter(n=>/gemini/.test(n)&&/flash|pro/.test(n)&&!/image|tts|live|audio|embed|vision-only|robotics|computer/.test(n))
-      .sort((a,b)=>score(b)-score(a));
-  }catch(e){}
-  MODELS=[...new Set([...pref,...found])].slice(0,8);MODELS_AT=Date.now();return MODELS;
+    found=((await r.json()).models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,''))
+      .filter(n=>/^gemini/.test(n)&&/flash|pro/.test(n)&&!/image|tts|live|audio|embed|robotics|computer|thinking/.test(n)).sort((a,b)=>score(b)-score(a))}catch(e){}
+  const list=[...new Set([...pref,...found,'gemini-3.5-flash-lite','gemini-4-hydrogen'])].slice(0,6);
+  if(found.length){MODELS=list;MODELS_AT=Date.now()}
+  return list;
 }
-// newer version first, flash before pro (faster, higher limits), stable before preview
-function score(n){const v=parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/)||[])[1]||0);return v*100+(/flash/.test(n)?20:0)+(/lite/.test(n)?5:0)-(/preview|exp/.test(n)?10:0)}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function json(t){t=String(t||'').replace(/```(?:json)?/g,'').trim();try{return JSON.parse(t)}catch(e){}
   const i=t.indexOf('{'),j=t.lastIndexOf('}');if(i>=0&&j>i)try{return JSON.parse(t.slice(i,j+1))}catch(e){}return null}
 
-async function gemini(env,prompt,extra=[],check=()=>true){
+async function gemini(env,prompt,imgs,check){
   if(!env.GEMINI_API_KEY)throw new Error('GEMINI_API_KEY is not set in Cloudflare.');
-  let last='no model answered';
-  for(const withImages of extra.length?[true,false]:[false]){
-    for(const model of await models(env)){
-      if(DEAD[model]&&Date.now()-DEAD[model]<600e3)continue;
-      for(let attempt=0;attempt<3;attempt++){
-        let r;try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{method:'POST',
-          headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},
-          body:JSON.stringify({contents:[{parts:[{text:prompt},...(withImages?extra:[])]}],generationConfig:{responseMimeType:'application/json',temperature:0.2}})})}
-        catch(e){last=model+': network error';await wait(800);continue}
-        if(r.status==404||r.status==403){DEAD[model]=Date.now();last=model+': not available ('+r.status+')';break}
-        if(r.status==400){last=model+': rejected the request (400)';break}
-        if(!r.ok){last=model+': busy ('+r.status+')';await wait(Math.min(8000,(+r.headers.get('Retry-After')||0)*1000||1000*2**attempt));continue}
-        const d=await r.json().catch(()=>null),c=d&&d.candidates&&d.candidates[0];
-        const o=c&&c.content&&json((c.content.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join(''));
-        if(o&&check(o))return o;
-        last=model+': unreadable answer'+(c&&c.finishReason?' ('+c.finishReason+')':'');
-      }
+  const end=Date.now()+38000;let last='no model answered';
+  for(const withImg of imgs.length?[true,false]:[false])for(const model of await models(env)){
+    if(DEAD[model]&&Date.now()-DEAD[model]<600e3)continue;
+    for(let attempt=0;attempt<2;attempt++){
+      const left=end-Date.now();if(left<3000)throw new Error('Gemini was too slow: '+last);
+      const c=new AbortController(),t=setTimeout(()=>c.abort(),Math.min(20000,left));let r;
+      try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{method:'POST',signal:c.signal,
+        headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},
+        body:JSON.stringify({contents:[{parts:[{text:prompt},...(withImg?imgs:[])]}],generationConfig:{responseMimeType:'application/json',temperature:0.2}})})}
+      catch(e){last=model+': timed out';break}finally{clearTimeout(t)}
+      if(r.status==404||r.status==403){DEAD[model]=Date.now();last=model+': not available';break}
+      if(r.status==400){last=model+': rejected request';break}
+      if(!r.ok){last=model+': busy ('+r.status+')';await wait(700);continue}
+      const d=await r.json().catch(()=>null),cand=d&&d.candidates&&d.candidates[0];
+      const o=cand&&cand.content&&json((cand.content.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join(''));
+      if(o&&check(o))return o;
+      last=model+': unreadable answer';
     }
   }
-  throw new Error('Gemini could not answer: '+last);
+  throw new Error('Gemini could not answer ('+last+').');
 }
 
 export async function onRequestPost({request,env}){
@@ -78,27 +76,30 @@ export async function onRequestPost({request,env}){
       const q=txt(b.query,200); if(!q)return out({ok:false,error:'Type something to search for.'},400);
       return out({ok:true,...await search(q,Math.max(0,parseInt(b.offset)||0))});
     }
-    const data=JSON.stringify(b.items||[]).slice(0,60000);
-    if(b.task==='plan')return out({ok:true,...await gemini(env,
+    if(b.task==='plan'){
+      const o=await gemini(env,
 `Decide which quiz questions get a photo. The user's request (data) is: ${JSON.stringify(txt(b.topic,1000))}
 If it asks for no images, mode="none" and picks=[]. If it asks for an image on every question, mode="all" and include every question.
-Otherwise mode="some": include questions where a picture aids understanding (animals, landmarks, anatomy), plus an occasional one for variety, at most about 40%. Skip calculations and anything where a picture would give away the answer (unless identifying the picture IS the question).
-"query" is a short English Wikimedia Commons search (2-4 words) naming the exact subject.
+Otherwise mode="some": include questions where a picture aids understanding (animals, landmarks, anatomy, flags, art), plus an occasional one for variety, at most about 40%. Skip calculations and anything where a picture would give away the answer (unless identifying the picture IS the question).
+"i" is the exact numeric i of the question. "query" is a short English Wikimedia Commons search (2-4 words) naming the exact subject, e.g. "Flag of Peru", "Red fox", "Eiffel Tower".
 Make several picks picture-based where it suits (types mc, tf, typ, sld only): set visual=true and give "question", a rewrite that relies on the picture instead of naming the subject (e.g. "Which country's flag is this?", "Which family of carnivores does the pictured animal belong to?"). The existing answer and options MUST stay exactly correct and the language unchanged. Other picks are visual=false (illustration only).
-Questions: ${data}
-Reply JSON: {"mode":"some","picks":[{"i":0,"query":"...","visual":false,"question":""}]}`,[],o=>o.mode=="none"||Array.isArray(o.picks))});
+Questions: ${JSON.stringify(b.items||[]).slice(0,40000)}
+Reply JSON only: {"mode":"some","picks":[{"i":0,"query":"...","visual":false,"question":""}]}`,[],o=>o.mode=='none'||Array.isArray(o.picks));
+      return out({ok:true,mode:o.mode,picks:(o.picks||[]).map(p=>({i:+p.i,query:txt(p.query,80),visual:!!p.visual,question:txt(p.question,300)}))});
+    }
     if(b.task==='pick'){
-      const seen=[];
-      for(const it of (b.items||[]).slice(0,4))for(const o of it.options||[]){
-        if(!it.visual||!String(o.thumb).startsWith('https://upload.wikimedia.org/'))continue;
-        const r=await fetch(o.thumb,{headers:{'User-Agent':UA}});if(!r.ok)continue;
-        const u=new Uint8Array(await r.arrayBuffer());let bin='';for(let k=0;k<u.length;k+=8192)bin+=String.fromCharCode(...u.subarray(k,k+8192));
-        o.seen=true;seen.push({text:`Image for question ${it.i}, option ${o.n}:`},{inlineData:{mimeType:r.headers.get('Content-Type')||'image/jpeg',data:btoa(bin)}});
-      }
-      return out({ok:true,...await gemini(env,
-`For each question choose the single best image option. Prefer real photographs unless a flag, diagram or map is needed. If visual=true, players must answer from the picture: look at the attached images and choose only one (with seen=true) that clearly shows the exact subject, keeps the given answer correct, and has no text or labels revealing it. If nothing qualifies use n=-1.
-Data: ${JSON.stringify(b.items).slice(0,60000)}
-Reply JSON: {"choices":[{"i":0,"n":0}]}`,seen,o=>Array.isArray(o.choices))});
+      const imgs=[],items=(b.items||[]).slice(0,40).map(it=>({i:+it.i,visual:!!it.visual,question:txt(it.question,300),answer:txt(it.answer,80),
+        options:(it.options||[]).slice(0,6).map(o=>{const r={n:+o.n,title:txt(o.title,100),description:txt(o.description,120)};
+          if(it.visual&&typeof o.img=='string'&&o.img.length<150000&&/^[A-Za-z0-9+/=]+$/.test(o.img)){r.seen=true;
+            imgs.push({text:`Image for question ${it.i}, option ${o.n}:`},{inlineData:{mimeType:'image/jpeg',data:o.img}})}
+          return r})}));
+      const o=await gemini(env,
+`Choose the best image option for EVERY question below. Prefer real photographs unless a flag, diagram or map is needed.
+If visual=false, choose by title/description: the option that best shows the subject.
+If visual=true, players must answer from the picture alone: look at the attached images and choose an option with seen=true that clearly shows the exact subject, keeps the given answer correct, and has no visible text or labels that reveal the answer. If none qualifies use n=-1.
+Data: ${JSON.stringify(items)}
+Reply JSON only: {"choices":[{"i":0,"n":0}]}`,imgs,o=>Array.isArray(o.choices));
+      return out({ok:true,choices:o.choices.map(c=>({i:+c.i,n:+c.n}))});
     }
     return out({ok:false,error:'Unknown task.'},400);
   }catch(e){return out({ok:false,error:e.message||'Image search failed.'},502)}
