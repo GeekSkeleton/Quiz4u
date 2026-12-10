@@ -1,8 +1,54 @@
 // functions/api/generate.js — Cloudflare Pages Function for Quiz4U
-// Uses the Workers AI binding named "AI" and the model @cf/meta/llama-3.1-8b-instruct.
+// Uses Google's Gemini API (Google AI Studio key) via REST. Server-side only.
+// Secret required: GEMINI_API_KEY   (Pages → Settings → Variables and Secrets)
 // Endpoint: POST /api/generate
+//   {task:'questions'|'meta', model:'auto'|<model id>, ...}  -> quiz content (same JSON as before, plus "model")
+//   {task:'models'}                                            -> which models this API key can really use
 
-const MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
+
+// Models offered to players. IDs are from Google's "Choosing a model" page; availability is
+// checked live against YOUR key (list + a tiny test call), so a model your key can't use is
+// shown as unavailable instead of failing mid-quiz. To add a model later, add a line here.
+const CATALOG = [
+  { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', tier: 'free', speed: 'Fast', think: 'LOW',
+    tagline: 'Fast, affordable all-rounder. Great default for most quizzes.',
+    strengths: ['Fast', 'Accurate facts', 'Free tier'] },
+  { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', tier: 'free', speed: 'Fastest', think: 'LOW',
+    tagline: 'Quickest and cheapest. Best for simple quizzes and big question counts.',
+    strengths: ['Fastest', 'Simple topics', 'Free tier'] },
+  { id: 'gemini-4-neon', name: 'Gemini 4 Neon', tier: 'paid', speed: 'Moderate', think: 'MEDIUM',
+    tagline: 'Deeper reasoning while staying quick. Good for hard topics and tricky puzzles.',
+    strengths: ['Hard topics', 'Puzzles & ordering', 'Balanced'] },
+  { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', tier: 'paid', speed: 'Deliberate', think: 'MEDIUM',
+    tagline: 'Google’s most thorough model. Slowest, but checks its work the most.',
+    strengths: ['Hardest topics', 'Deep checking', 'Most thorough'] }
+];
+const BYID = Object.fromEntries(CATALOG.map(m => [m.id, m]));
+
+const AUTO_INFO = {
+  name: 'Automatic',
+  tagline: 'Picks the best available model for your topic, difficulty and question types.',
+  strengths: ['Smart choice', 'Switches if a model is busy']
+};
+
+const TYPE_COMPLEX = ['cw', 'ws', 'pc', 'pcr', 'tl', 'ord', 'pair', 'grp', 'sld', 'cs'];
+
+// Preference order for Automatic, based on what is being generated.
+function autoOrder(b) {
+  const L = BYID, order = a => a.map(id => L[id]);
+  if (b.task === 'meta') return order(['gemini-3.5-flash-lite', 'gemini-4-hydrogen']);
+  const hard = b.difficulty === 'Hard' || b.difficulty === 'Super Hard';
+  const complex = TYPE_COMPLEX.includes(b.type);
+  const easy = (b.difficulty === 'Super Easy' || b.difficulty === 'Easy' || b.difficulty === 'Non-graded') && !complex;
+  if (hard && (complex || b.difficulty === 'Super Hard'))
+    return order(['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
+  if (hard || complex)
+    return order(['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.5-flash-lite', 'gemini-4-carbon']);
+  if (easy)
+    return order(['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon']);
+  return order(['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-4-neon', 'gemini-4-carbon']);
+}
 
 const CATEGORIES_FALLBACK = ['General Knowledge'];
 
@@ -176,21 +222,7 @@ function extractItems(raw) {
   return objs;
 }
 
-function aiText(res) {
-  if (res == null) return '';
-  if (typeof res === 'string') return res;
-  if (res.response != null) return res.response;
-  if (res.result && res.result.response != null) return res.result.response;
-  if (res.choices && res.choices[0] && res.choices[0].message) return res.choices[0].message.content;
-  return '';
-}
-
-async function runModel(env, messages, maxTokens, temperature) {
-  const res = await env.AI.run(MODEL, { messages, max_tokens: maxTokens, temperature });
-  return aiText(res);
-}
-
-// ---------- prompts ----------
+// ---------- prompts (unchanged) ----------
 function buildQuestionPrompt(b, spec) {
   const diff = DIFFICULTY[b.difficulty] || DIFFICULTY['Moderate'];
   const lines = [
@@ -216,12 +248,216 @@ function buildQuestionPrompt(b, spec) {
 
 const SYSTEM = 'You are an expert quiz writer for a classroom game. You only ever reply with valid JSON, never with explanations, markdown or code fences.';
 
+// ---------- Gemini REST layer ----------
+class ApiErr extends Error {
+  constructor(message, status, code) { super(message); this.status = status; this.code = code; }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function retryMs(d) {
+  try {
+    const det = (d.error.details || []).find(x => /RetryInfo/.test(x['@type'] || ''));
+    const m = det && /^([\d.]+)s$/.exec(det.retryDelay || '');
+    return m ? Math.round(parseFloat(m[1]) * 1000) : 0;
+  } catch (e) { return 0; }
+}
+
+// Turn a Gemini error response into a simple category.
+function classify(status, d) {
+  const e = (d && d.error) || {};
+  const msg = String(e.message || '');
+  const st = String(e.status || '');
+  if (/API key not valid|API_KEY_INVALID|API key expired|API key was reported/i.test(msg + JSON.stringify(e.details || ''))) return { kind: 'auth', msg };
+  if (status === 401) return { kind: 'auth', msg };
+  if (status === 429 || st === 'RESOURCE_EXHAUSTED') {
+    if (/limit:\s*0\b/i.test(msg)) return { kind: 'noaccess', msg };
+    if (/per\s*day|PerDay/i.test(msg + JSON.stringify(e.details || ''))) return { kind: 'daily', msg };
+    return { kind: 'rate', msg };
+  }
+  if (status === 403 || st === 'PERMISSION_DENIED') {
+    if (/has not been used|disabled|referer|blocked|billing/i.test(msg)) return { kind: 'auth', msg };
+    return { kind: 'unavailable', msg };
+  }
+  if (status === 404 || st === 'NOT_FOUND') return { kind: 'unavailable', msg };
+  if (status >= 500 || st === 'UNAVAILABLE' || st === 'INTERNAL' || st === 'DEADLINE_EXCEEDED') return { kind: 'overloaded', msg };
+  if (status === 400) return { kind: 'bad', msg };
+  return { kind: 'other', msg };
+}
+
+async function gcall(env, model, payload, timeoutMs) {
+  const ctl = new AbortController();
+  const tm = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(GEMINI + '/models/' + encodeURIComponent(model) + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify(payload),
+      signal: ctl.signal
+    });
+    let d = null;
+    try { d = await r.json(); } catch (e) { /* not json */ }
+    if (r.ok) return { ok: true, data: d };
+    return { ok: false, status: r.status, retryMs: retryMs(d), ...classify(r.status, d) };
+  } catch (e) {
+    return { ok: false, status: 0, kind: e && e.name === 'AbortError' ? 'timeout' : 'network', msg: String((e && e.message) || e) };
+  } finally {
+    clearTimeout(tm);
+  }
+}
+
+// One model call with the sampling knobs Gemini 3.x/4 expects (thinking level only, no temperature).
+async function callModel(env, m, o) {
+  const build = withThink => ({
+    systemInstruction: { parts: [{ text: o.system }] },
+    contents: [{ role: 'user', parts: [{ text: o.prompt }] }],
+    generationConfig: {
+      ...(o.json === false ? {} : { responseMimeType: 'application/json' }),
+      maxOutputTokens: o.maxTokens,
+      ...(withThink ? { thinkingConfig: { thinkingLevel: m.think } } : {})
+    }
+  });
+  let r = await gcall(env, m.id, build(true), o.timeoutMs);
+  if (!r.ok && r.kind === 'bad' && /think/i.test(r.msg || '')) r = await gcall(env, m.id, build(false), o.timeoutMs);
+  if (!r.ok && r.kind === 'rate' && r.retryMs && r.retryMs <= 3000) {
+    await sleep(r.retryMs + 100);
+    r = await gcall(env, m.id, build(true), o.timeoutMs);
+  }
+  return r;
+}
+
+function readText(d) {
+  const block = d && d.promptFeedback && d.promptFeedback.blockReason;
+  const c = d && d.candidates && d.candidates[0];
+  if (block && !c) return { text: '', blocked: true };
+  if (!c) return { text: '' };
+  const fin = String(c.finishReason || '');
+  const parts = (c.content && c.content.parts) || [];
+  const text = parts.filter(p => p && typeof p.text === 'string' && !p.thought).map(p => p.text).join('');
+  if (!text && /SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION/i.test(fin)) return { text: '', blocked: true };
+  return { text };
+}
+
+// ---------- which models can this API key really use? ----------
+const TTL = 10 * 60 * 1000;
+const AVAIL = {}; // id -> {ok, why, busy, t}   (kept per server instance, re-checked every 10 min)
+const NOTES = {
+  tier: 'Your API key has no quota for this model (it needs Google’s paid plan).',
+  notlisted: 'Not offered to your API key.',
+  unavailable: 'Not available right now.',
+  daily: 'Daily limit reached for this model.'
+};
+const mark = (id, v) => { AVAIL[id] = { ...v, t: Date.now() }; };
+const knownBad = id => { const a = AVAIL[id]; return !!(a && !a.ok && Date.now() - a.t < TTL); };
+
+function toErr(e, name) {
+  const n = name || 'The model';
+  switch (e && e.kind) {
+    case 'auth': return new ApiErr('Google rejected the Gemini API key. Check the GEMINI_API_KEY secret in Cloudflare and that the key is still active in Google AI Studio.', 401, 'auth');
+    case 'noaccess': return new ApiErr(n + ' isn’t available on your API plan (your key has no quota for it). Choose another model or use Automatic.', 400, 'model_unavailable');
+    case 'unavailable': return new ApiErr(n + ' isn’t available to your API key right now. Choose another model or use Automatic.', 400, 'model_unavailable');
+    case 'daily': return new ApiErr(n + ' has reached its daily limit for your API key. Try another model, or try again tomorrow.', 429, 'quota');
+    case 'rate': return new ApiErr('Gemini is getting too many requests right now. Wait a few seconds and try again, or choose a different model.', 429, 'rate_limit');
+    case 'overloaded': return new ApiErr(n + ' is overloaded right now. Please try again in a moment or choose another model.', 503, 'overloaded');
+    case 'timeout': return new ApiErr('The AI took too long to respond. Please try again or choose a faster model.', 504, 'timeout');
+    case 'network': return new ApiErr('Could not reach the Gemini API. Please try again.', 502, 'network');
+    case 'empty': return new ApiErr('AI returned an unreadable answer. Please try again.', 502, 'empty');
+    default: return new ApiErr('AI request failed: ' + clean((e && e.msg) || 'unknown error', 200), 502, 'failed');
+  }
+}
+
+async function listNames(env) {
+  const names = new Set();
+  let tok = '';
+  for (let i = 0; i < 6; i++) {
+    const r = await fetch(GEMINI + '/models?pageSize=1000' + (tok ? '&pageToken=' + encodeURIComponent(tok) : ''), {
+      headers: { 'x-goog-api-key': env.GEMINI_API_KEY }
+    });
+    let d = null;
+    try { d = await r.json(); } catch (e) { /* ignore */ }
+    if (!r.ok) {
+      const c = classify(r.status, d);
+      if (c.kind === 'auth') throw toErr(c);
+      return null; // could not list: fall back to test calls only
+    }
+    for (const m of (d && d.models) || []) {
+      if ((m.supportedGenerationMethods || []).includes('generateContent')) names.add(String(m.name || '').replace(/^models\//, ''));
+    }
+    tok = d && d.nextPageToken;
+    if (!tok) break;
+  }
+  return names;
+}
+
+async function checkModels(env, force) {
+  const now = Date.now();
+  if (!force && CATALOG.every(m => AVAIL[m.id] && now - AVAIL[m.id].t < TTL)) return;
+  let listed = null;
+  try { listed = await listNames(env); } catch (e) { if (e instanceof ApiErr) throw e; }
+  const anyListed = !!(listed && CATALOG.some(m => listed.has(m.id)));
+  await Promise.all(CATALOG.map(async m => {
+    if (anyListed && !listed.has(m.id)) return mark(m.id, { ok: false, why: 'notlisted' });
+    const r = await callModel(env, m, { prompt: 'Reply with the single word OK.', system: 'Reply briefly.', maxTokens: 64, timeoutMs: 12000, json: false });
+    if (r.ok) return mark(m.id, { ok: true });
+    if (r.kind === 'auth') throw toErr(r);
+    if (r.kind === 'noaccess') return mark(m.id, { ok: false, why: 'tier' });
+    if (r.kind === 'unavailable') return mark(m.id, { ok: false, why: 'unavailable' });
+    if (r.kind === 'daily') return mark(m.id, { ok: false, why: 'daily' });
+    return mark(m.id, { ok: true, busy: r.kind === 'rate' || r.kind === 'overloaded' || r.kind === 'timeout' });
+  }));
+}
+
+function modelsPayload() {
+  return {
+    ok: true,
+    task: 'models',
+    auto: AUTO_INFO,
+    models: CATALOG.map(m => {
+      const a = AVAIL[m.id] || { ok: true };
+      return {
+        id: m.id, name: m.name, tagline: m.tagline, strengths: m.strengths, speed: m.speed, tier: m.tier,
+        available: !!a.ok, busy: !!a.busy,
+        note: a.ok ? (a.busy ? 'Busy right now — may be slower.' : '') : (NOTES[a.why] || 'Not available.')
+      };
+    })
+  };
+}
+
+// Run a prompt on the chosen model (explicit) or on the best available one (Automatic).
+async function generateText(env, order, explicit, o) {
+  let list = order;
+  if (!explicit) {
+    const ok = order.filter(m => !knownBad(m.id));
+    if (ok.length) list = ok;
+  }
+  let last = null, lastModel = null, allUnavailable = true;
+  for (const m of list) {
+    const r = await callModel(env, m, { ...o, timeoutMs: 55000 });
+    if (r.ok) {
+      const t = readText(r.data);
+      if (t.blocked) throw new ApiErr('The AI declined to write about that topic. Try rewording it.', 422, 'blocked');
+      if (t.text) { mark(m.id, { ok: true }); return { text: t.text, model: m }; }
+      last = { kind: 'empty' }; lastModel = m; allUnavailable = false;
+    } else {
+      last = r; lastModel = m;
+      if (r.kind === 'auth') { allUnavailable = false; break; }
+      if (r.kind === 'noaccess') mark(m.id, { ok: false, why: 'tier' });
+      else if (r.kind === 'unavailable') mark(m.id, { ok: false, why: 'unavailable' });
+      else if (r.kind === 'daily') mark(m.id, { ok: false, why: 'daily' });
+      if (r.kind !== 'noaccess' && r.kind !== 'unavailable') allUnavailable = false;
+    }
+    if (explicit) break;
+  }
+  if (!explicit && allUnavailable && list.length > 1)
+    throw new ApiErr('None of the Gemini models are available to your API key right now. Check your key in Google AI Studio.', 400, 'no_models');
+  throw toErr(last, lastModel && lastModel.name);
+}
+
 // ---------- handler ----------
 export async function onRequestPost(context) {
   const { request, env } = context;
 
-  if (!env || !env.AI) {
-    return json({ ok: false, error: 'AI binding is not configured on the server.' }, 500);
+  if (!env || !env.GEMINI_API_KEY) {
+    return json({ ok: false, error: 'GEMINI_API_KEY is not configured on the server. Add it as a secret in Cloudflare Pages (Settings → Variables and Secrets) and redeploy.' }, 500);
   }
 
   let body;
@@ -231,14 +467,24 @@ export async function onRequestPost(context) {
     return json({ ok: false, error: 'Invalid JSON request.' }, 400);
   }
 
-  const task = body && body.task === 'meta' ? 'meta' : 'questions';
-  const topic = clean(body && body.topic, 1000);
-  if (!topic) return json({ ok: false, error: 'Missing topic.' }, 400);
-
-  const difficulty = Object.prototype.hasOwnProperty.call(DIFFICULTY, body.difficulty) ? body.difficulty : 'Moderate';
-  const grade = clean(body.grade, 40);
-
   try {
+    if (body && body.task === 'models') {
+      await checkModels(env, !!body.refresh);
+      return json(modelsPayload());
+    }
+
+    const task = body && body.task === 'meta' ? 'meta' : 'questions';
+    const topic = clean(body && body.topic, 1000);
+    if (!topic) return json({ ok: false, error: 'Missing topic.' }, 400);
+
+    const difficulty = Object.prototype.hasOwnProperty.call(DIFFICULTY, body.difficulty) ? body.difficulty : 'Moderate';
+    const grade = clean(body.grade, 40);
+    const choice = clean(body.model, 60);
+    const picked = BYID[choice];                 // undefined / "auto" -> Automatic
+    const type = task === 'questions' ? clean(body.type, 10) : '';
+    const order = picked ? [picked] : autoOrder({ task, difficulty, type });
+    const modelInfo = m => ({ id: m.id, name: m.name });
+
     if (task === 'meta') {
       const cats = Array.isArray(body.categories) && body.categories.length
         ? body.categories.map(c => clean(c, 40)).filter(Boolean).slice(0, 60)
@@ -250,18 +496,15 @@ export async function onRequestPost(context) {
         'Write in the same language as the topic text.',
         'Reply with ONLY this JSON: {"title":"short catchy quiz title, max 60 characters","description":"one sentence, max 140 characters","category":"<exactly one of: ' + cats.join(' | ') + '>"}'
       ].filter(Boolean).join('\n');
-      const text = await runModel(env, [
-        { role: 'system', content: SYSTEM },
-        { role: 'user', content: prompt }
-      ], 300, 0.5);
-      let m = null;
-      const objs = typeof text === 'object' && text ? [text] : balancedObjects(stripFences(text));
-      if (objs.length) m = objs[0];
+      const out = await generateText(env, order, !!picked, { prompt, system: SYSTEM, maxTokens: 4000 });
+      const objs = balancedObjects(stripFences(out.text));
+      const m = objs[0];
       if (!m || typeof m !== 'object') return json({ ok: false, error: 'AI returned an unreadable answer.' }, 502);
       const found = cats.find(c => c.toLowerCase() === clean(m.category, 40).toLowerCase());
       return json({
         ok: true,
         task: 'meta',
+        model: modelInfo(out.model),
         meta: {
           title: clean(m.title, 80),
           description: clean(m.description, 300),
@@ -270,7 +513,6 @@ export async function onRequestPost(context) {
       });
     }
 
-    const type = clean(body.type, 10);
     const spec = SPEC[type];
     if (!spec) return json({ ok: false, error: 'Unsupported question type: ' + type }, 400);
 
@@ -278,19 +520,17 @@ export async function onRequestPost(context) {
     const avoid = Array.isArray(body.avoid) ? body.avoid.map(a => clean(a, 120)).filter(Boolean).slice(-15) : [];
 
     const prompt = buildQuestionPrompt({ topic, difficulty, grade, count, avoid }, spec);
-    const text = await runModel(env, [
-      { role: 'system', content: SYSTEM },
-      { role: 'user', content: prompt }
-    ], 2800, 0.7);
+    const out = await generateText(env, order, !!picked, { prompt, system: SYSTEM, maxTokens: 12000 });
 
-    const items = extractItems(text)
+    const items = extractItems(out.text)
       .filter(x => x && typeof x === 'object' && !Array.isArray(x))
       .slice(0, count + 2);
 
     if (!items.length) return json({ ok: false, error: 'AI returned an unreadable answer. Please try again.' }, 502);
 
-    return json({ ok: true, task: 'questions', type, items });
+    return json({ ok: true, task: 'questions', type, model: modelInfo(out.model), items });
   } catch (err) {
+    if (err instanceof ApiErr) return json({ ok: false, error: err.message, code: err.code }, err.status);
     return json({ ok: false, error: 'AI request failed: ' + clean(err && err.message ? err.message : err, 200) }, 502);
   }
 }
