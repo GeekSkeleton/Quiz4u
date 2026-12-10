@@ -1912,4 +1912,5 @@ window.dqIdx=()=>{const d=new Date();return(Math.floor((Date.UTC(d.getFullYear()
 window.dqEnsure=()=>{const q=dailyQ(dqIdx());QZ.some(x=>x.id==q.id)||QZ.push(q);BI.some(x=>x.id==q.id)||BI.push(q);return q};
 window.dailyCard=()=>{const q=dqEnsure();return `<div class="card dq"><div class="lxh">${ic('ldaily|#f59e0b')}<b>Daily Quiz</b><span class="m" style="margin-left:auto">${new Date().toLocaleDateString(undefined,{day:'numeric',month:'short'})}</span></div><div class="m">Medium · ${q.qs.length} questions · general knowledge</div><div class="row" style="margin-top:10px"><button onclick="playPick('${q.id}')">Play</button><button class="g" onclick="hostPick('${q.id}')">Host</button><button class="g" onclick="hwNew('${q.id}')">${ic('lhw|#7b4dff')}Homework</button></div></div>`};
 })();
-</script></body></html>
+</script><script src="/wiki-images.js"></script>
+</body></html>
