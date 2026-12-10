@@ -37,12 +37,28 @@ window.wikiPick=(i,j)=>picker(r=>{
   else{const t={};attach(t,r);sI(i,j,t.img)}
   R()});
 
+const g=f=>{try{return f()}catch(e){return undefined}};   // read app globals safely
+const link=(u,t)=>/^https?:/.test(u)?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`:esc(t);
+const cred=src=>{try{return JSON.parse(decodeURIComponent(String(src).split('#wc=')[1]))}catch(e){return null}};
+// has the current game/practice run finished?
+function ended(){const p=g(()=>V.p);
+  return p=='game'&&g(()=>G.state)=='end'||p=='play'&&g(()=>S.done)||p=='ufo'&&g(()=>U.end)||p=='pks'&&g(()=>PS.end)}
+function endQs(){const p=g(()=>V.p);return (p=='play'?g(()=>S.q.qs):p=='ufo'?g(()=>UP.qs):p=='pks'?g(()=>PQ.qs):null)||g(()=>G.qs)||g(()=>G.quiz.qs)||[]}
+
 function decorate(){
-  document.querySelectorAll('img[src*="#wc="]:not([data-wc])').forEach(i=>{i.dataset.wc=1;
-    try{const c=JSON.parse(decodeURIComponent(i.getAttribute('src').split('#wc=')[1])),a=(u,t)=>/^https?:/.test(u)?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`:esc(t);
-      const d=document.createElement('details');d.className='wc';
-      d.innerHTML=`<summary>${esc(c.by)}, ${esc(c.lic)}</summary>${a(c.page,(c.hide?'Source':c.title)+' (Wikimedia Commons)')}<br>${a(c.lu,c.lic)}`;
-      (i.closest('button,.pw,.up')||i).after(d)}catch(e){}});
+  // credits under each picture: only in the editor, never while playing (they can give the answer away)
+  if(g(()=>V.p)=='edit')document.querySelectorAll('img[src*="#wc="]:not([data-wc])').forEach(i=>{i.dataset.wc=1;const c=cred(i.getAttribute('src'));if(!c)return;
+    const d=document.createElement('details');d.className='wc';
+    d.innerHTML=`<summary>${esc(c.by)}, ${esc(c.lic)}</summary>${link(c.page,c.title+' (Wikimedia Commons)')}<br>${link(c.lu,c.lic)}`;
+    (i.closest('button,.pw,.up')||i).after(d)});
+  // all picture credits together once the quiz is over
+  const app=document.getElementById('app');
+  if(app&&ended()&&!document.getElementById('wcEnd')){
+    const seen={},rows=[];
+    endQs().forEach((q,n)=>(JSON.stringify(q).match(/https:\/\/upload\.wikimedia\.org[^"]*#wc=[^"]*/g)||[]).forEach(u=>{
+      if(seen[u])return;seen[u]=1;const c=cred(u);if(c)rows.push(`<li>Question ${n+1}: ${link(c.page,c.title)}. ${esc(c.by)}, ${link(c.lu,c.lic)}, via Wikimedia Commons</li>`)}));
+    if(rows.length){const d=document.createElement('details');d.id='wcEnd';d.className='card wc';d.style.textAlign='left';
+      d.innerHTML=`<summary>📷 Picture credits (${rows.length})</summary><ul style="margin:6px 0;padding-left:18px">${rows.join('')}</ul>`;app.append(d)}}
 }
 new MutationObserver(decorate).observe(document.body,{childList:true,subtree:true});
 
