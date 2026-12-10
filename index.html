@@ -681,7 +681,7 @@ function theme(){const r=document.documentElement,d=r.dataset.theme?r.dataset.th
 // ---------- editor ----------
 const gI=(i,j)=>{if(i<0)return Q.cover;if(j==null)return Q.qs[i].img;if(typeof j=='string'){const[k,n]=j.split(':');return Q.qs[i][k][n]}return Q.qs[i].ai[j]},sI=(i,j,v)=>{if(i<0)Q.cover=v;else if(j==null)Q.qs[i].img=v;else if(typeof j=='string'){const[k,n]=j.split(':');Q.qs[i][k][n]=v}else Q.qs[i].ai[j]=v};
 function pickF(el,i,j){const f=el.files[0];if(!f)return;const fr=new FileReader();fr.onload=()=>{const m=new Image();m.onload=()=>{const s=Math.min(1,(j==null?480:240)/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=m.width*s;c.height=m.height*s;c.getContext('2d').drawImage(m,0,0,c.width,c.height);sI(i,j,c.toDataURL('image/jpeg',.65));R()};m.onerror=()=>alert('Could not read this image');m.src=fr.result};fr.readAsDataURL(f)}
-const IF=(i,j)=>{const v=gI(i,j)||'',d=v.startsWith('data:'),J=j==null?'null':typeof j=='string'?`'${j}'`:j;return `<div class="up"><input placeholder="${d?'Photo added':'Image URL'}" value="${d?'':esc(v)}" oninput="sI(${i},${J},this.value)"><label class="fb">📷<input type="file" accept="image/*" onchange="pickF(this,${i},${J})"></label>${d?`<img class="th" src="${v}"><button class="g" onclick="sI(${i},${J},'');R()">✕</button>`:''}</div>`};
+const IF=(i,j)=>{const v=gI(i,j)||'',d=v.startsWith('data:'),J=j==null?'null':typeof j=='string'?`'${j}'`:j;return `<div class="up"><input placeholder="${d?'Photo added':'Image URL'}" value="${d?'':esc(v)}" oninput="sI(${i},${J},this.value)"><label class="fb">📷<input type="file" accept="image/*" onchange="pickF(this,${i},${J})"></label><button type="button" class="fb" title="Wikipedia images" aria-label="Wikipedia images" onclick="wikiPick(${i},${J})">🌐</button>${d?`<img class="th" src="${v}"><button class="g" onclick="sI(${i},${J},'');R()">✕</button>`:''}</div>`};
 
 // ---------- AI quiz generator (UI prototype; generation backend not connected yet) ----------
 // Grade icons: reuse existing Quiz4U icons wherever available; add matching line icons for the rest.
@@ -856,8 +856,12 @@ async function aiGenerate(){
   const qs=[...head,...mid,...tail];
   if(!qs.length||!qs.some(q=>!AI_LOCAL.includes(q.ty))){const e=(plan.find(g=>g.err)||{}).err;throw new Error(e?e.message:'The AI could not create valid questions. Please try again or change your topic.')}
   const cat=meta&&CATS.find(c=>c.toLowerCase()==String(meta.category||'').trim().toLowerCase());
-  Q={title:aiS(meta&&meta.title,80)||aiS(topic,60),desc:aiS(meta&&meta.description,300),cat:cat||CATS[0],dif:AIQ.nonGraded?'Non-leveled':(DF[AIQ.difficulty]?DF[AIQ.difficulty][0]:''),gr:grade,cover:'',pub:true,qs};
-  AIG.busy=false;aiOverlay(false);go('edit');
+  const quiz={title:aiS(meta&&meta.title,80)||aiS(topic,60),desc:aiS(meta&&meta.description,300),cat:cat||CATS[0],dif:AIQ.nonGraded?'Non-leveled':(DF[AIQ.difficulty]?DF[AIQ.difficulty][0]:''),gr:grade,cover:'',pub:true,qs};
+  // pictures are chosen BEFORE the quiz opens, and some questions are rewritten to rely on them
+  if(window.wikiImages){aiProg(0,1,'Adding pictures…');const t0=Date.now();
+   await window.wikiImages(quiz,topic,{stop:()=>AIG.cancel||AIG.run!=run||Date.now()-t0>90000,prog:(d,n,m)=>aiProg(d,n,m)})}
+  if(AIG.cancel||AIG.run!=run)return;
+  Q=quiz;AIG.busy=false;aiOverlay(false);go('edit');
   const notes=[];if(qs.length<amount)notes.push('Created '+qs.length+' of '+amount+' questions — the AI could not produce the rest. You can add more in the editor or generate again.');
   if(dropped)notes.push('Not every selected type fit in '+amount+' questions, so some were skipped.');
   {const u=Object.keys(AIG.used||{});if(u.length)notes.push('Written by '+u.join(' + ')+'.')}
