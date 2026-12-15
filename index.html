@@ -256,7 +256,7 @@ function dbBanner(msg,sticky){let b=document.getElementById('dbw');if(!msg){b&&b
  b.textContent=msg;clearTimeout(b._t);if(!sticky)b._t=setTimeout(()=>b.remove(),6000)}
 function cloudDB(){
  const W=new Map();let seq=0,run=false,again=false,fails=0,t=null;
- const post=async b=>{let r,j=null;try{r=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})}catch(e){e.db=1;e.message='No connection to the server';throw e}
+ const post=async b=>{let r,j=null;try{r=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(String(b.p).startsWith('accounts/')?{...b,auth:ls('qb_key')}:b)})}catch(e){e.db=1;e.message='No connection to the server';throw e}
   try{j=await r.json()}catch(e){}
   if(!r.ok||!j||j.ok===false){const e=new Error((j&&j.error)||('Server error '+r.status));e.status=r.status;e.db=1;throw e}return j};
  const snap=(p,ex,d)=>({id:p.split('/').pop(),exists:!!ex,data:()=>ex?{...d}:undefined});
@@ -299,7 +299,7 @@ const accSave=d=>ACC?accCol().doc(ACC.id).update(d).catch(()=>0):0;
 async function accHash(pw,salt){
  try{const e=new TextEncoder(),k=await crypto.subtle.importKey('raw',e.encode(pw),'PBKDF2',false,['deriveBits']),b=await crypto.subtle.deriveBits({name:'PBKDF2',salt:e.encode(salt),iterations:100000,hash:'SHA-256'},k,256);return 'p'+[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
  catch(e){let a=0xdeadbeef,b=0x41c6ce57;const s=salt+'|'+pw;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);return 'f'+(4294967296*(2097151&b)+(a>>>0)).toString(16)}}
-async function acctLoad(){const k=ls('qb_acct');if(!k)return;const d=await T(accCol().doc(k).get(),4000);if(d.exists){ACC={id:k,...d.data()};if(ACC.nick)PR.name=ACC.nick}else ls('qb_acct',null)}
+async function acctLoad(){if(!ls('qb_key'))ls('qb_acct',null);const k=ls('qb_acct');if(!k)return;const d=await T(accCol().doc(k).get(),4000);if(d.exists){ACC={id:k,...d.data()};if(ACC.nick)PR.name=ACC.nick}else ls('qb_acct',null)}
 const accInit=a=>(a?.nick||a?.username||'?').trim().charAt(0).toUpperCase()||'?';
 function avatar(a,sz){const s=`width:${sz}px;height:${sz}px;font-size:${Math.round(sz*.42)}px`;return a&&a.photo?`<img class="av" style="${s}" src="${esc(a.photo)}" alt="">`:a?`<div class="av" style="${s}">${esc(accInit(a))}</div>`:`<div class="av" style="${s}"><svg class="ic" viewBox="0 0 24 24">${P.user}</svg></div>`}
 function acctTop(){let b=$('#atop');if(!b){b=document.createElement('button');b.id='atop';b.setAttribute('aria-label','Profile');b.onclick=()=>go('acct');document.body.appendChild(b)}
@@ -349,7 +349,7 @@ async function acctSignup(){
   const salt=Array.from(crypto.getRandomValues?crypto.getRandomValues(new Uint8Array(12)):[...Array(12)].map(()=>Math.random()*256|0),x=>x.toString(16).padStart(2,'0')).join('');
   const a={username:un,email:em,salt,hash:await accHash(pw,salt),nick:(PR.name&&PR.name!='Player'?PR.name:un).slice(0,24),photo:'',stats:{played:0,won:0,top5:0,stars:0},ts:Date.now()};
   await T(accCol().doc(k).set(a),8000);
-  ls('qb_acct',k);ACC={id:k,...a};PR.name=ACC.nick;savePR();go('acct')
+  ls('qb_acct',k);ls('qb_key',a.hash);ACC={id:k,...a};PR.name=ACC.nick;savePR();go('acct')
  }catch(e){bt.disabled=false;bad('Something went wrong. Please try again.')}}
 async function acctLogin(){
  const er=$('#aerr'),bt=$('#abtn'),un=$('#au').value.trim(),pw=$('#ap').value,bad=m=>{er.textContent=m};
@@ -357,8 +357,9 @@ async function acctLogin(){
  bt.disabled=true;er.textContent='';
  try{
   const k=AK(un),d=await T(accCol().doc(k).get(),8000);
-  if(!d.exists||(await accHash(pw,d.data().salt))!==d.data().hash){bt.disabled=false;return bad('Wrong username or password.')}
-  ls('qb_acct',k);ACC={id:k,...d.data()};if(ACC.nick){PR.name=ACC.nick;savePR()}go('acct')
+  const h=d.exists?await accHash(pw,d.data().salt):'';
+  if(!h||!(await fetch('/api/db',{method:'POST',body:JSON.stringify({op:'login',acc:k,auth:h})})).ok){bt.disabled=false;return bad('Wrong username or password.')}
+  ls('qb_acct',k);ls('qb_key',h);ACC={id:k,...d.data()};if(ACC.nick){PR.name=ACC.nick;savePR()}go('acct')
  }catch(e){bt.disabled=false;bad('Something went wrong. Please try again.')}}
 function acctPhoto(){if(!ACC)return;const f=document.createElement('input');f.type='file';f.accept='image/*';f.onchange=()=>{const file=f.files[0];if(!file)return;const u=URL.createObjectURL(file),im=new Image();im.onload=()=>cropOpen(im,u);im.onerror=()=>{URL.revokeObjectURL(u);alert('Could not read that image.')};im.src=u};f.click()}
 function cropOpen(im,url){
@@ -671,7 +672,7 @@ for(let i=0;i<12;i++){const a=i*Math.PI/6,d=Math.PI/12;y+=`<path d="M50 72L${50+
 const m=(k,x,z)=>mk(k,0,28).replace('<svg ',`<svg x="${x}" y="${z}" `);
 return `<svg viewBox="0 0 100 150" width="${w}" height="${w*1.5}"><defs><linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7a5c"/><stop offset=".5" stop-color="#d9362a"/><stop offset="1" stop-color="#8f1d14"/></linearGradient><clipPath id="pc"><path d="${t}${b}Z"/></clipPath></defs><path d="${t}${b}Z" fill="url(#pg)"/><g clip-path="url(#pc)"><g fill="#ffd34d" opacity=".25">${y}</g><path d="M0 112Q28 98 50 108T100 104V150H0Z" fill="#4cc66a" stroke="#2f8f4a" stroke-width="1.5"/><path d="M30 78L36 60L50 52L64 60L70 78Z" fill="#7a1d14" stroke="#4a0f09" stroke-width="1.5" stroke-linejoin="round"/><rect x="32" y="74" width="36" height="32" fill="#ff5a47" stroke="#4a0f09" stroke-width="1.5"/><rect x="43" y="86" width="14" height="20" fill="#fff4e0" stroke="#4a0f09" stroke-width="1.2"/><path d="M43 86L57 106M57 86L43 106" stroke="#c0392b" stroke-width="1.5"/><circle cx="50" cy="65" r="3.2" fill="#ffd34d" stroke="#4a0f09" stroke-width="1"/>${m('cow',6,90)}${m('pig',66,90)}${m('duck',36,92)}<path d="M5 22H95L90 34L95 46H5L10 34Z" fill="#ffd34d" stroke="#8a5a00" stroke-width="1.5" stroke-linejoin="round"/><text x="50" y="39.5" font-size="11" font-weight="900" fill="#7a1d14" text-anchor="middle" font-family="system-ui,sans-serif">BARNYARD</text><text x="50" y="131.5" font-size="6" font-weight="800" fill="#fff" text-anchor="middle" font-family="system-ui,sans-serif">17 FARM ANIMALS</text><rect x="8" y="3" width="84" height="13" fill="#000" opacity=".14"/><rect x="8" y="134" width="84" height="13" fill="#000" opacity=".14"/><path d="${r}" stroke="#fff" stroke-opacity=".35" stroke-width=".8"/><path d="M22 0H48L8 150H-18Z" fill="#fff" opacity=".14"/></g><path d="${t}${b}Z" fill="none" stroke="#4a0f09" stroke-width="2" stroke-linejoin="round"/></svg>`}
 function packsPg(){const o=PR.own||[];return `${[['by','Barnyard Pack'],['pt','Periodic Table Pack'],['se','School Equipment Pack'],['ff','Fast Food &amp; Snacks Pack'],['vg','Fruit &amp; Veg Pack'],['gr','Garbage Pack'],['my','Mythology Pack'],['sp','Space Pack'],['vp','Video Games Pack']].map(([p,t])=>`<div class="card" style="text-align:center"><h3>${t}</h3>${packSvg(150,p)}<div class="m">Collected ${PK[p].filter(b=>o.includes(b[0])).length}/${PK[p].length}</div><div style="margin:10px"><button onclick="openPack(1,'${p}')">Open pack</button></div><div class="row" style="justify-content:center">Open <input id="pn${p}" type="number" min="1" max="100" value="1" style="width:80px;text-align:center"> packs <button class="g" onclick="openPack(Math.max(1,Math.min(100,Math.floor(+pn${p}.value)||1)),'${p}')">Open</button></div></div>`).join('')}<div class="card">${Object.values(RT).map(r=>`<div class="row" style="justify-content:space-between;max-width:260px;margin:auto"><b style="color:${r[1]}">${r[0]}</b><span>${r[2]}%</span></div>`).join('')}</div>`}
-function openPack(n=1,p='by'){const K=Object.keys(RT),o=PR.own=PR.own||[],R0=[];for(let j=0;j<n;j++){const r=Math.random()*100;let a=0,t='unc';for(const x of K){a+=RT[x][2];if(r<a){t=x;break}}const L=PK[p].filter(b=>b[2]==t),b=L[Math.floor(Math.random()*L.length)],nw=!o.includes(b[0]);if(nw)o.push(b[0]);R0.push({b,t,nw})}savePR();
+function openPack(n,p,rolls){const K=Object.keys(RT),o=rolls.old,R0=rolls.map(([id,t])=>{const b=PK[p].find(x=>x[0]==id),nw=!o.includes(id)&&!rolls.seen?.[id];(rolls.seen=rolls.seen||{})[id]=1;return{b,t,nw}});PR.own=[...ACC.own];savePR();
 const nw=R0.some(x=>x.nw),v=document.createElement('div');v.id='po';v.style.cssText='position:fixed;inset:0;z-index:99;background:#000d;display:flex;color:#fff;overflow:auto;text-align:center;padding:16px;box-sizing:border-box';v.innerHTML=`<div class="shake" style="margin:auto">${packSvg(150,p)}</div>`;document.body.appendChild(v);
 const btn=`<div><button style="margin-top:14px" onclick="po.remove();${nw?"go('skins')":'R()'}">Continue</button></div>`;
 setTimeout(()=>{v.style.background='#fff';v.innerHTML=''},1500);
@@ -1955,4 +1956,66 @@ window.dailyCard=()=>{const q=dqEnsure();return `<div class="card dq"><div class
 })();
 </script><script src="/wiki-images.js"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))</script>
+<style>
+.qbc{display:inline-block;vertical-align:middle;filter:drop-shadow(0 2px 3px #0006)}
+.qbc .f{transform-origin:50px 50px;animation:qbflip 4s ease-in-out infinite}
+.qbc .sh{animation:qbshine 4s ease-in-out infinite}
+.qbc .tail{transform-origin:58px 58px;animation:qbtail 4s ease-in-out infinite}
+.qbc .st{transform-box:fill-box;transform-origin:center;animation:qbtw 2s ease-in-out infinite}
+@keyframes qbflip{0%,60%,100%{transform:scaleX(1)}70%{transform:scaleX(.12)}80%{transform:scaleX(-1)}90%{transform:scaleX(-.12)}}
+@keyframes qbshine{0%,15%{transform:translateX(-90px)}45%,100%{transform:translateX(100px)}}
+@keyframes qbtail{0%,40%,70%,100%{transform:rotate(0)}48%{transform:rotate(-14deg)}58%{transform:rotate(9deg)}}
+@keyframes qbtw{0%,100%{transform:scale(0)}50%{transform:scale(1)}}
+#qbpop{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:9998;background:#1d1650;color:#fff;border:3px solid #f2a65a;border-radius:22px;padding:14px 26px;text-align:center;animation:qbin .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes qbin{from{transform:translateX(-50%) scale(.3);opacity:0}}
+@media(prefers-reduced-motion:reduce){.qbc *{animation:none!important}.qbc .sh,.qbc .st{display:none}}
+</style>
+<script>
+(()=>{
+const PRICE={by:20,pt:25,se:20,ff:25,vg:20,gr:25,my:30,sp:30,vp:30},CAP=500;
+Object.entries({unc:75,rare:18,epic:5,myth:1.5,leg:.4,ext:.1}).forEach(([k,v])=>RT[k][2]=v);
+let uidN=0;
+const coin=s=>{const i='qb'+(uidN++),star=(x,y,d)=>`<path class="st" style="animation-delay:${d}s" d="M${x} ${y-7}l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#fff"/>`;
+ let sc='M50 3';for(let k=1;k<=16;k++){const a=k*Math.PI/8,m=a-Math.PI/16,p=(r,t)=>(50+r*Math.sin(t)).toFixed(1)+' '+(50-r*Math.cos(t)).toFixed(1);sc+=`Q${p(51,m)} ${p(47,a)}`}
+ return `<svg class="qbc" width="${s}" height="${s}" viewBox="0 0 100 100" aria-label="Quizbucks"><defs><linearGradient id="${i}g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe3b0"/><stop offset=".5" stop-color="#f2a65a"/><stop offset="1" stop-color="#a34f2b"/></linearGradient><radialGradient id="${i}e" cx=".35" cy=".3"><stop stop-color="#6d5ce8"/><stop offset="1" stop-color="#1d1650"/></radialGradient><clipPath id="${i}c"><circle cx="50" cy="50" r="45"/></clipPath></defs>
+ <g class="f"><path d="${sc}Z" fill="url(#${i}g)" stroke="#5c2a17" stroke-width="2.5"/><circle cx="50" cy="50" r="35" fill="url(#${i}e)" stroke="#5c2a17" stroke-width="2.5"/><circle cx="50" cy="50" r="30" fill="none" stroke="#f2a65a" stroke-width="1.5" stroke-dasharray="1 5" stroke-linecap="round"/>
+ <path d="M50 28C36 27 29 38 30 50C31 63 40 71 51 70C63 69 71 60 70 48C69 36 61 29 48 29" fill="none" stroke="url(#${i}g)" stroke-width="9" stroke-linecap="round"/><path class="tail" d="M55 56Q63 68 70 72Q75 75 79 70" fill="none" stroke="#fff1d6" stroke-width="7" stroke-linecap="round"/>
+ <g clip-path="url(#${i}c)"><path class="sh" d="M40 0h14L34 100H20Z" fill="#fff" opacity=".35"/></g></g>${star(84,18,0)}${star(15,78,1)}</svg>`};
+const day=()=>new Date().toISOString().slice(0,10),bal=()=>ACC&&ACC.qb||0,today=()=>ACC&&ACC.qd==day()?ACC.dq||0:0;
+const call=async d=>{const r=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'qb',acc:ACC.id,auth:ls('qb_key'),...d})}),j=await r.json();if(!j.ok)throw new Error(j.error);ACC={id:ACC.id,...j.account||ACC};if(j.account){PR.own=[...(ACC.own||[])];savePR()}return j};
+const done={};
+function award(key,n,pin){if(!ACC||done[key])return;done[key]=1;call({act:'earn',key,n:Math.round(n),pin,pid:key[0]=='i'?S.me.id:uid}).then(j=>{if(j.got){pop(j.got);if(V.p=='packs')R()}}).catch(()=>setTimeout(()=>delete done[key],16000))}
+function pop(n){const d=document.createElement('div');d.id='qbpop';d.innerHTML=`${coin(90)}<h2 style="margin:6px 0">+${n} Quizbucks</h2><div>${today()>=CAP?'Daily limit reached':'Today: '+today()+' / '+CAP}</div>`;document.body.append(d);setTimeout(()=>d.remove(),4000)}
+// place bonus grows with a higher finish and a bigger room
+const pay=(rank,n,part)=>8+12*Math.min(1,part)+(n>1?25*(n-rank)/(n-1)*(.3+.7*Math.min(1,(n-1)/29)):0);
+let synced=null;
+setInterval(()=>{try{
+ if(ACC&&synced!=ACC.id){synced=ACC.id;if(!ACC.own)call({act:'adopt',own:PR.own||[]}).then(R).catch(()=>synced=null);else{PR.own=[...ACC.own];savePR();R()}}
+ else if(!ACC&&synced){synced=null;PR.own=[];savePR()}
+ if(!ACC)return;
+ if(G&&G.ds&&G.ds.end&&S&&S.mp&&S.me){const e=G.ds.end,r=e.roles[S.me.id];if(r)award('i'+G.pin+'_'+G.ts+'_'+JSON.stringify(e).length+e.t,10+((r=='i')==(e.t!='c')?6:0),G.pin)}
+ if(G&&G.state=='end'&&V.role!='host'&&['game','ufo','pks'].includes(V.p)){const me=PL.find(p=>p.id==uid);if(me){
+  const pk=G.mode=='pk',ufo=G.mode=='ufo',l=pk?pkRankL(PL):[...PL].sort((a,b)=>(b.score||0)-(a.score||0));
+  const part=pk?(me.fin?1:(me.qc||0)/10):ufo?(me.cnt||0)/10:(me.log||[]).length/((G.qs||G.quiz.qs).length||1);
+  if(part>0)award('g'+G.pin+'_'+G.ts+'_'+(G.tEnd||G.qStart),pay(l.findIndex(p=>p.id==uid)+1,l.length,part),G.pin)}}
+ if(V.p=='ufo'&&U.end&&!U.mp&&U.cnt>=3)award('s'+U.key+'_'+U.tEnd,Math.min(15,U.cnt))
+}catch(e){}},1000);
+const open0=openPack;let busy=0;
+openPack=(n=1,p='by')=>{if(!ACC){alert('Create an account or log in to buy packs.');return go('acct')}if(busy)return;busy=1;
+ const old=[...(PR.own||[])];call({act:'buy',p,n}).then(j=>{j.rolls.old=old;open0(n,p,j.rolls)}).catch(e=>alert(e.message)).finally(()=>busy=0)};
+// selling copies: starts at all but one, so you keep the skin unless you press +
+const SELL={20:[4,8,20,50,150,500],25:[5,10,25,60,185,625],30:[6,12,30,75,225,750]},TIER=['unc','rare','epic','myth','leg','ext'];
+window.qbSell=id=>{const p=Object.keys(PK).find(k=>PK[k].some(x=>x[0]==id)),b=PK[p].find(x=>x[0]==id),have=ACC.cnt?.[id]||1,max=have-(ACC.free?.[id]||0),each=SELL[PRICE[p]][TIER.indexOf(b[2])];
+ let n=Math.min(max,have-1);const m=document.createElement('div');m.style.cssText='position:fixed;inset:0;z-index:9997;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px';
+ const draw=()=>{m.innerHTML=`<div class="card" style="text-align:center;min-width:250px">${mk(id,PR.skc,100)}<h3>${b[1]}</h3><div>${each} Quizbucks each</div><div style="margin:12px"><button class="g" data-d="-1">-</button> <b style="font-size:22px;margin:0 10px">${n} / ${have}</b> <button class="g" data-d="1">+</button></div><button class="g" data-all>Select all</button><div style="margin-top:12px"><button data-ok>${coin(22)} Sell for ${n*each}</button> <button class="g" data-x>Cancel</button></div></div>`};
+ m.onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.dataset.d)n=Math.max(1,Math.min(max,n+ +t.dataset.d));else if('all' in t.dataset)n=max;else if('ok' in t.dataset){t.disabled=true;call({act:'sell',id,n}).then(()=>{m.remove();R()}).catch(x=>{alert(x.message);m.remove()});return}else return m.remove();draw()};
+ draw();document.body.append(m)};
+const skins0=skinPg;
+skinPg=()=>{const L=Object.entries(ACC?.cnt||{}).filter(([id,c])=>c>1&&AL.some(x=>x[0]==id));
+ return (L.length?`<div class="card"><h3>Duplicates</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px">${L.map(([id,c])=>`<div style="text-align:center">${mk(id,PR.skc,64)}<div><b>${AL.find(x=>x[0]==id)[1]}</b> ×${c}</div><button class="g" onclick="qbSell('${id}')">Sell</button></div>`).join('')}</div></div>`:'')+skins0()};
+const page0=packsPg;
+packsPg=()=>`<div class="card" style="text-align:center">${coin(110)}<h2 style="margin:6px">${ACC?bal()+' Quizbucks':'Log in to earn and spend Quizbucks'}</h2>${ACC?`<div class="m">Earned today: ${today()} / ${CAP}</div>`:''}</div>`+
+ page0().replace(/openPack\(1,'(\w+)'\)">Open pack</g,(m,p)=>`openPack(1,'${p}')">${coin(22)} ${PRICE[p]} · Open pack<`);
+})();
+</script>
 </body></html>
