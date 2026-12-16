@@ -41,6 +41,18 @@ async function wallet(DB,b){
     if(!f||!(n>=1&&n<=(cnt[id]||0)-(free[id]||0)))return no('You do not have that many to sell.');
     cnt[id]-=n;res.got=n*SELL[PRICE[f.p]][f.t];a.qb=(a.qb||0)+res.got;
     if(!cnt[id]){delete cnt[id];own.splice(own.indexOf(id),1)}
+  }else if(b.act==='creator'){
+    if(!/creator/i.test(a.username||b.acc))return no('Creator accounts only.',403);
+    const rows=async(col,extra='',...v)=>(await DB.prepare('SELECT path,data,upd FROM docs WHERE col=?'+extra+' ORDER BY upd DESC LIMIT 500').bind(col,...v).all()).results.map(x=>({id:x.path.split('/').pop(),path:x.path,d:JSON.parse(x.data)}));
+    if(b.do==='accounts')return out({ok:true,list:(await rows('accounts')).map(x=>[x.id,'@'+(x.d.username||x.id)+' · '+(x.d.qb||0)+' Quizbucks · '+(x.d.own||[]).length+' skins'])});
+    if(b.do==='quizzes')return out({ok:true,list:(await rows('quizzes')).map(x=>[x.id,x.d.title||x.id])});
+    if(b.do==='matches'){const L=(await rows('games',' AND upd>?',Date.now()-72e5)).filter(x=>x.d.state!=='end');
+      return out({ok:true,list:await Promise.all(L.slice(0,40).map(async x=>{const c=await DB.prepare('SELECT COUNT(*) n FROM docs WHERE col=?').bind(x.path+'/players').first();return[x.id,'PIN '+x.id+' · '+(x.d.mode||'quiz')+' · '+(x.d.state||'?')+' · '+c.n+' players']}))})}
+    if(b.do==='delquiz'){const p='quizzes/'+b.id;await DB.batch([DB.prepare('UPDATE cols SET rev=rev+1 WHERE col=?').bind('quizzes'),DB.prepare('DELETE FROM docs WHERE path=?').bind(p)]);return out({ok:true})}
+    if(b.do==='bucks')a.qb=(a.qb||0)+Math.max(0,Math.min(1e6,Math.floor(+b.n)||0));
+    else if(b.do==='skins'){for(const P of Object.values(SKINS))for(const L of Object.values(P))for(const i of L)if(!cnt[i]){own.push(i);cnt[i]=1;free[i]=1}}
+    else if(b.do==='clear'){own.length=0;for(const k in cnt)delete cnt[k];for(const k in free)delete free[k]}
+    else return no('Unknown tool');
   }else return no('Unknown action');
   Object.assign(a,{own,cnt,free});
   const col='accounts';
@@ -62,6 +74,8 @@ export async function onRequest(ctx){
     const row=await read(env.DB,b.p),a=row&&JSON.parse(row.data);
     if(b.op==='set'){
       if(a)return no('Not allowed',403);
+      // nobody can register a creator name unless you switch this on in Cloudflare
+      if(/creator/i.test(b.p+' '+((b.d||{}).username||''))&&!env.ALLOW_CREATOR)return no('That username is reserved.',403);
       for(const k of LOCKED)if(!['hash','salt','username'].includes(k))delete (b.d||{})[k];
     }else{
       if(!a||b.auth!==a.hash)return no('Please log in again.',401);
