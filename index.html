@@ -1748,8 +1748,9 @@ function AUset(k,v){AU.st[k]=v;if(k=='home')AU.auto=Math.max(0,v);auSv();if(k=='
 function AUcard(){const s=AU.st;return `<div class="card"><h3>🔊 Sound and music</h3><div class="row"><button class="${s.sfx?'':'g'}" onclick="AUset('sfx',${s.sfx?0:1})">Sound effects: ${s.sfx?'ON':'OFF'}</button><button class="${s.mus?'':'g'}" onclick="AUset('mus',${s.mus?0:1})">Music: ${s.mus?'ON':'OFF'}</button></div>Home music<select onchange="AUset('home',+this.value)"><option value="-1">🔀 Cycle all 8 (default)</option>${AUS.map((n,i)=>`<option value="${i}" ${s.home==i?'selected':''}>${i+1}. ${n}</option>`).join('')}</select></div>`}
 const xpL=x=>1+Math.floor(Math.sqrt(x/50));
 function xpCard(){const x=PR.xp||0,l=xpL(x),nx=50*l*l;return `<div class="card"><h3>⭐ XP</h3><div class="big">${x} XP · Level ${l}</div><div class="m">${nx-x} XP to level ${l+1}</div></div>`}
+function rewards(){let r=document.getElementById('rew');if(!r){r=document.createElement('div');r.id='rew';document.body.appendChild(r)}return r}
 function xpA(k,o){try{let g;if(k=='solo')g=10+Math.round((o.len||0)*2)+Math.round(60*Math.max(0,Math.min(1,(o.score||0)/(o.max||1))));else{const n=Math.max(1,o.n||1),r=o.rank||n;g=15+Math.min(60,Math.round((o.score||0)/20))+Math.round((n-r)/Math.max(1,n-1)*Math.min(60,n*5))+n*2}
- g=Math.max(5,g);PR.xp=(PR.xp||0)+g;acctBump({xp:g});sfx('win');const d=document.createElement('div');d.style.cssText='position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:99;background:linear-gradient(#7c3aed,#4c1d95);color:#fff;padding:12px 22px;border-radius:18px;box-shadow:0 6px 24px #0008;text-align:center;font-weight:800;font-size:20px';d.innerHTML=`✨ +${g} XP<div style="font-size:13px;font-weight:600">Total ${PR.xp} XP · Level ${xpL(PR.xp)}</div>`;document.body.appendChild(d);setTimeout(()=>d.remove(),6000)}catch(e){}}
+ g=Math.max(5,g);PR.xp=(PR.xp||0)+g;acctBump({xp:g});sfx('win');const d=document.createElement('div');d.style.cssText='order:2;background:linear-gradient(#7c3aed,#4c1d95);color:#fff;padding:12px 22px;border-radius:18px;box-shadow:0 6px 24px #0008;text-align:center;font-weight:800;font-size:20px';d.innerHTML=`✨ +${g} XP<div style="font-size:13px;font-weight:600">Total ${PR.xp} XP · Level ${xpL(PR.xp)}</div>`;rewards().appendChild(d);setTimeout(()=>d.remove(),6000)}catch(e){}}
 setInterval(()=>{try{const m=PS&&PS.me,f=document.getElementById('pkef');if(m&&f){const mx=(typeof PKE!='undefined'&&PKE.max)||10,e=Math.max(0,+m.en||0);f.style.width=Math.min(100,e/mx*100)+'%';const t=document.getElementById('pket');t&&(t.textContent='⚡ '+e.toFixed(1)+' / '+mx)}}catch(e){}},100);
 </script><script>
 const PUN={f:[ic('pf|#e21b3c'),'50/50'],d:[ic('pd|#f59e0b'),'Double points'],r:[ic('pr|#1368ce'),'Try again'],m:[ic('pm|#7b4dff'),'Majority votes'],z:[ic('pz|#0ea5a4'),'Time freeze'],x:[ic('px|#ec4899'),'Distraction']};
@@ -1966,8 +1967,12 @@ window.dailyCard=()=>{const q=dqEnsure();return `<div class="card dq"><div class
 @keyframes qbshine{0%,15%{transform:translateX(-90px)}45%,100%{transform:translateX(100px)}}
 @keyframes qbtail{0%,40%,70%,100%{transform:rotate(0)}48%{transform:rotate(-14deg)}58%{transform:rotate(9deg)}}
 @keyframes qbtw{0%,100%{transform:scale(0)}50%{transform:scale(1)}}
-#qbpop{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:9998;background:#1d1650;color:#fff;border:3px solid #f2a65a;border-radius:22px;padding:14px 26px;text-align:center;animation:qbin .5s cubic-bezier(.2,1.6,.4,1)}
-@keyframes qbin{from{transform:translateX(-50%) scale(.3);opacity:0}}
+#rew{position:fixed;left:0;right:0;top:calc(10px + env(safe-area-inset-top,0px));z-index:9998;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+.qbfly{position:fixed;z-index:9999;pointer-events:none;animation:qbfly 1s cubic-bezier(.4,0,.6,1) both}
+@keyframes qbfly{0%{opacity:0;transform:translate(var(--x),55vh) scale(.5)}25%{opacity:1}100%{opacity:1;transform:translate(0,0) scale(1)}}
+@media(prefers-reduced-motion:reduce){.qbfly{display:none}}
+#qbpop{order:1;background:#1d1650;color:#fff;border:3px solid #f2a65a;border-radius:22px;padding:14px 26px;text-align:center;animation:qbin .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes qbin{from{transform:scale(.3);opacity:0}}
 @media(prefers-reduced-motion:reduce){.qbc *{animation:none!important}.qbc .sh,.qbc .st{display:none}}
 </style>
 <script>
@@ -1982,10 +1987,15 @@ const coin=s=>{const i='qb'+(uidN++),star=(x,y,d)=>`<path class="st" style="anim
  <path d="M50 28C36 27 29 38 30 50C31 63 40 71 51 70C63 69 71 60 70 48C69 36 61 29 48 29" fill="none" stroke="url(#${i}g)" stroke-width="9" stroke-linecap="round"/><path class="tail" d="M55 56Q63 68 70 72Q75 75 79 70" fill="none" stroke="#fff1d6" stroke-width="7" stroke-linecap="round"/>
  <g clip-path="url(#${i}c)"><path class="sh" d="M40 0h14L34 100H20Z" fill="#fff" opacity=".35"/></g></g>${star(84,18,0)}${star(15,78,1)}</svg>`};
 const day=()=>new Date().toISOString().slice(0,10),bal=()=>ACC&&ACC.qb||0,today=()=>ACC&&ACC.qd==day()?ACC.dq||0:0;
-const call=async d=>{const r=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'qb',acc:ACC.id,auth:ls('qb_key'),...d})}),j=await r.json();if(!j.ok)throw new Error(j.error);ACC={id:ACC.id,...j.account||ACC};if(j.account){PR.own=[...(ACC.own||[])];savePR()}return j};
+const call=async d=>{const r=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'qb',acc:ACC.id,auth:ls('qb_key'),...d})}),j=await r.json();if(!j.ok)throw new Error(j.error=='Unknown operation'?SETUP:j.error);ACC={id:ACC.id,...j.account||ACC};if(j.account){PR.own=[...(ACC.own||[])];savePR()}return j};
 const done={};
-function award(key,n,pin){if(!ACC||done[key])return;done[key]=1;call({act:'earn',key,n:Math.round(n),pin,pid:key[0]=='i'?S.me.id:uid}).then(j=>{if(j.got){pop(j.got);if(V.p=='packs')R()}}).catch(()=>setTimeout(()=>delete done[key],16000))}
-function pop(n){const d=document.createElement('div');d.id='qbpop';d.innerHTML=`${coin(90)}<h2 style="margin:6px 0">+${n} Quizbucks</h2><div>${today()>=CAP?'Daily limit reached':'Today: '+today()+' / '+CAP}</div>`;document.body.append(d);setTimeout(()=>d.remove(),4000)}
+function award(key,n,pin){if(!ACC||done[key])return;done[key]=1;call({act:'earn',key,n:Math.round(n),pin,pid:key[0]=='i'?S.me.id:uid}).then(j=>{if(j.got){pop(j.got);if(V.p=='packs')R()}}).catch(e=>{if(!warned&&e.message!='Too soon'){warned=1;note('Your Quizbucks could not be saved. '+e.message)}setTimeout(()=>delete done[key],16000)})}
+function pop(n){const d=document.createElement('div');d.id='qbpop';d.style.cssText='order:1;position:relative;left:auto;top:auto;transform:none;animation:none';d.animate([{scale:.3,opacity:0},{scale:1.12,opacity:1},{scale:1}],500);d.innerHTML=`${coin(70)}<h2 style="margin:4px 0">+<span>0</span> Quizbucks</h2><div>${today()>=CAP?'Daily limit reached':'Today: '+today()+' / '+CAP}</div>`;rewards().append(d);
+ const num=d.querySelector('span'),t0=performance.now();(function up(t){const k=Math.max(0,Math.min(1,(t-t0-700)/900));num.textContent=Math.round(n*k);if(k<1)requestAnimationFrame(up)})(t0);
+ for(let i=0;i<8;i++){const c=document.createElement('div');c.className='qbfly';c.innerHTML=coin(34);c.style.cssText=`position:absolute;left:calc(50% - 17px);top:40px;--x:${Math.round((Math.random()-.5)*260)}px;animation-delay:${i*.09}s`;d.append(c);setTimeout(()=>c.remove(),1100+i*90)}
+ setTimeout(()=>d.remove(),6000)}
+function note(text){const m=document.createElement('div');m.style.cssText='position:fixed;inset:0;z-index:9999;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px';m.innerHTML=`<div class="card" style="text-align:center;max-width:320px">${coin(70)}<h3>${esc(text)}</h3><button>OK</button></div>`;m.querySelector('button').onclick=()=>m.remove();document.body.append(m)}
+const SETUP='Quizbucks are not set up on the server yet.';let warned=0;
 // place bonus grows with a higher finish and a bigger room
 const pay=(rank,n,part)=>8+12*Math.min(1,part)+(n>1?25*(n-rank)/(n-1)*(.3+.7*Math.min(1,(n-1)/29)):0);
 let synced=null;
@@ -1998,11 +2008,11 @@ setInterval(()=>{try{
   const pk=G.mode=='pk',ufo=G.mode=='ufo',l=pk?pkRankL(PL):[...PL].sort((a,b)=>(b.score||0)-(a.score||0));
   const part=pk?(me.fin?1:(me.qc||0)/10):ufo?(me.cnt||0)/10:(me.log||[]).length/((G.qs||G.quiz.qs).length||1);
   if(part>0)award('g'+G.pin+'_'+G.ts+'_'+(G.tEnd||G.qStart),pay(l.findIndex(p=>p.id==uid)+1,l.length,part),G.pin)}}
- if(V.p=='ufo'&&U.end&&!U.mp&&U.cnt>=3)award('s'+U.key+'_'+U.tEnd,Math.min(15,U.cnt))
+ if(V.p=='ufo'&&U.end&&!U.mp&&U.cnt>=1)award('s'+U.key+'_'+U.tEnd,Math.min(15,U.cnt))
 }catch(e){}},1000);
 const open0=openPack;let busy=0;
-openPack=(n=1,p='by')=>{if(!ACC){alert('Create an account or log in to buy packs.');return go('acct')}if(busy)return;busy=1;
- const old=[...(PR.own||[])];call({act:'buy',p,n}).then(j=>{j.rolls.old=old;open0(n,p,j.rolls)}).catch(e=>alert(e.message)).finally(()=>busy=0)};
+openPack=(n=1,p='by')=>{if(!ACC){alert('Create an account or log in to buy packs.');return go('acct')}if(busy)return;const cost=PRICE[p]*n;if(bal()<cost)return note(`You don't have enough Quizbucks. You need ${cost} and have ${bal()}.`);busy=1;
+ const old=[...(PR.own||[])];call({act:'buy',p,n}).then(j=>{j.rolls.old=old;open0(n,p,j.rolls)}).catch(e=>note(e.message)).finally(()=>busy=0)};
 // selling copies: starts at all but one, so you keep the skin unless you press +
 const SELL={20:[4,8,20,50,150,500],25:[5,10,25,60,185,625],30:[6,12,30,75,225,750]},TIER=['unc','rare','epic','myth','leg','ext'];
 window.qbSell=id=>{const p=Object.keys(PK).find(k=>PK[k].some(x=>x[0]==id)),b=PK[p].find(x=>x[0]==id),have=ACC.cnt?.[id]||1,max=have-(ACC.free?.[id]||0),each=SELL[PRICE[p]][TIER.indexOf(b[2])];
