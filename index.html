@@ -1997,18 +1997,22 @@ function pop(n){const d=document.createElement('div');d.id='qbpop';d.style.cssTe
 function note(text){const m=document.createElement('div');m.style.cssText='position:fixed;inset:0;z-index:9999;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px';m.innerHTML=`<div class="card" style="text-align:center;max-width:320px">${coin(70)}<h3>${esc(text)}</h3><button>OK</button></div>`;m.querySelector('button').onclick=()=>m.remove();document.body.append(m)}
 const SETUP='Quizbucks are not set up on the server yet.';let warned=0;
 // place bonus grows with a higher finish and a bigger room
-const pay=(rank,n,part)=>8+12*Math.min(1,part)+(n>1?25*(n-rank)/(n-1)*(.3+.7*Math.min(1,(n-1)/29)):0);
+const place=(rank,n,max)=>n>1?max*(n-rank)/(n-1)*(.3+.7*Math.min(1,(n-1)/29)):0;
+const pay=(rank,n,part)=>15+20*Math.min(1,part)+place(rank,n,35);
+// accuracy bonus: the more you answered, the bigger the pot
+const bonus=(right,all)=>all>0?Math.floor((all>=60?30:all>20?20:10)*Math.min(1,right/all)):0;
 let synced=null;
 setInterval(()=>{try{
  if(ACC&&synced!=ACC.id){synced=ACC.id;if(!ACC.own)call({act:'adopt',own:PR.own||[]}).then(R).catch(()=>synced=null);else{PR.own=[...ACC.own];savePR();R()}}
  else if(!ACC&&synced){synced=null;PR.own=[];savePR()}
  if(!ACC)return;
- if(G&&G.ds&&G.ds.end&&S&&S.mp&&S.me){const e=G.ds.end,r=e.roles[S.me.id];if(r)award('i'+G.pin+'_'+G.ts+'_'+JSON.stringify(e).length+e.t,10+((r=='i')==(e.t!='c')?6:0),G.pin)}
+ if(G&&G.ds&&G.ds.end&&S&&S.mp&&S.me){const e=G.ds.end,r=e.roles[S.me.id];if(r)award('i'+G.pin+'_'+G.ts+'_'+JSON.stringify(e).length+e.t,25+((r=='i')==(e.t!='c')?15:0),G.pin)}
  if(G&&G.state=='end'&&V.role!='host'&&['game','ufo','pks'].includes(V.p)){const me=PL.find(p=>p.id==uid);if(me){
   const pk=G.mode=='pk',ufo=G.mode=='ufo',l=pk?pkRankL(PL):[...PL].sort((a,b)=>(b.score||0)-(a.score||0));
   const part=pk?(me.fin?1:(me.qc||0)/10):ufo?(me.cnt||0)/10:(me.log||[]).length/((G.qs||G.quiz.qs).length||1);
-  if(part>0)award('g'+G.pin+'_'+G.ts+'_'+(G.tEnd||G.qStart),pay(l.findIndex(p=>p.id==uid)+1,l.length,part),G.pin)}}
- if(V.p=='ufo'&&U.end&&!U.mp&&U.cnt>=1)award('s'+U.key+'_'+U.tEnd,Math.min(15,U.cnt))
+  if(part>0)award('g'+G.pin+'_'+G.ts+'_'+(G.tEnd||G.qStart),(ufo?Math.floor((me.score||0)/100)+place(l.findIndex(p=>p.id==uid)+1,l.length,20):pay(l.findIndex(p=>p.id==uid)+1,l.length,part))
+   +(ufo?bonus(U.cnt,U.n):pk?bonus(me.qc||0,me.qa||0):bonus((me.log||[]).filter(x=>x.ok).length,(me.log||[]).length)),G.pin)}}
+ if(V.p=='ufo'&&U.end&&!U.mp&&U.cnt>=1)award('s'+U.key+'_'+U.tEnd,Math.floor(U.tok/100)+bonus(U.cnt,U.n))
 }catch(e){}},1000);
 const open0=openPack;let busy=0;
 openPack=(n=1,p='by')=>{if(!ACC){alert('Create an account or log in to buy packs.');return go('acct')}if(busy)return;const cost=PRICE[p]*n;if(bal()<cost)return note(`You don't have enough Quizbucks. You need ${cost} and have ${bal()}.`);busy=1;
